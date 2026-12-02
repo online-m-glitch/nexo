@@ -3470,6 +3470,7 @@ html[data-theme="dark"] .login-logo .brand{color:var(--text);}
     </div>
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="document.getElementById('modalEnviarPP').classList.remove('show')">Cancelar</button>
+      <button class="btn btn-ghost" onclick="copiarMensajePP()">📋 Copiar texto</button>
       <button class="btn btn-success" onclick="enviarPPWhatsApp()">📱 WhatsApp</button>
       <button class="btn btn-primary" onclick="enviarPPEmail()">📧 Email</button>
     </div>
@@ -17876,7 +17877,7 @@ function renderPedidosProv(){
       <td>
         <div class="btn-group">
           ${p.estado!=="recibido"&&p.estado!=="cancelado"?`<button class="btn btn-ghost btn-sm admin-only" onclick="editarPedidoProv(${p.id})" title="Editar">✏️</button>`:""}
-          ${p.estado==="aprobado"||p.estado==="borrador"?`<button class="btn btn-success btn-sm admin-only" onclick="abrirEnviarPP(${p.id})" title="Enviar al proveedor">📤</button>`:""}
+          ${p.estado==="aprobado"||p.estado==="borrador"||p.estado==="enviado"?`<button class="btn btn-success btn-sm admin-only" onclick="abrirEnviarPP(${p.id})" title="${p.estado==="enviado"?"Reenviar / copiar pedido":"Enviar al proveedor"}">${p.estado==="enviado"?"🔁":"📤"}</button>`:""}
           ${(p.estado==="aprobado"||p.estado==="enviado") && ppPagado(p) < (Number(p.total)||0)-0.5 ?`<button class="btn btn-success btn-sm admin-only" onclick="abrirPagoPP(${p.id})" title="Registrar un pago antes de recibir la mercadería (no cambia el stock)">💳 Pagar</button>`:""}
           ${p.estado==="enviado"?`<button class="btn btn-primary btn-sm admin-only" onclick="marcarRecibidoPP(${p.id})" title="Marcar como recibido">📦 Recibido</button>`:""}
           ${p.estado==="borrador"?`<button class="btn btn-danger btn-sm admin-only" onclick="cancelarPedidoProv(${p.id})" title="Cancelar">✕</button>`:""}
@@ -18167,6 +18168,14 @@ function abrirEnviarPP(id){
   document.getElementById("modalEnviarPP").classList.add("show");
 }
 
+async function copiarMensajePP(){
+  try{
+    const txt=generarMensajePP();
+    if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(txt);}
+    else{const t=document.createElement('textarea');t.value=txt;document.body.appendChild(t);t.select();document.execCommand('copy');t.remove();}
+    if(typeof toast==='function')toast('📋 Pedido copiado al portapapeles');else alert('Pedido copiado');
+  }catch(e){alert('No se pudo copiar: '+e.message);}
+}
 function generarMensajePP(){
   const p = pedidosProv.find(x=>x.id===ppId); if(!p) return "";
   const lineas = p.lineas||[];
@@ -18736,7 +18745,7 @@ async function compatImportar(input){
   }catch(e){ toast("No se pudo leer el Excel: "+(e.message||e),"err",6000); }
 }
 
-const NEXO_VERSION = "v93";
+const NEXO_VERSION = "v94";
 const NEXO_SOPORTE_WA = "5491160123520";
 const NEXO_SOPORTE_MAIL = "gestion.nexo.soft@gmail.com"; // Número de WhatsApp de soporte, solo dígitos con código de país (ej. 5491112345678). Vacío = no se muestra.
 const AYUDA_MANUAL = [
