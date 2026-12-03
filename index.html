@@ -9055,8 +9055,13 @@ async function nexoRefrescarPromosML(forzar){
     const trabajar = async()=>{ while(i < prods.length){ const p = prods[i++];
       try{
         const r = await mlGet(`/seller-promotions/items/${encodeURIComponent(p.ml_item_id)}?app_version=v2`);
-        if(!r.ok || !Array.isArray(r.data)) continue;
-        const info = promoResumir(r.data);
+        let info = (r.ok && Array.isArray(r.data)) ? promoResumir(r.data) : null;
+        // Descuento hecho desde MercadoLibre (precio tachado con "% OFF") que no aparece como promoción:
+        // se toma el precio de venta real que ve el comprador.
+        if(!info || !info.activa){
+          const sp = await promoDesdePrecioVenta(p.ml_item_id);
+          if(sp) info = Object.assign(info||{programada:null}, {activa:sp});
+        }
         if(info) nuevo[p.sku] = info;
       }catch(e){}
     } };
@@ -9065,6 +9070,29 @@ async function nexoRefrescarPromosML(forzar){
   }finally{ _promoCorriendo = false; }
   try{ const s=document.querySelector(".section.active"); if(s && s.id==="sec-analisis") renderAnalisis(); }catch(e){}
   return Object.keys(nuevo).length;
+}
+// Precio de venta real de la publicación (incluye descuentos hechos desde ML: precio tachado y "% OFF")
+async function promoDesdePrecioVenta(itemId){
+  const id = encodeURIComponent(itemId);
+  let amount = 0, regular = 0, meta = {}, hasta = null;
+  try{
+    const r = await mlGet(`/items/${id}/sale_price?context=channel_marketplace`);
+    if(r.ok && r.data){ amount = Number(r.data.amount)||0; regular = Number(r.data.regular_amount)||0; meta = r.data.metadata||{}; }
+  }catch(e){}
+  if(!(amount > 0 && regular > amount)){
+    try{
+      const r = await mlGet(`/items/${id}/prices`);
+      const ps = (r.ok && r.data && Array.isArray(r.data.prices)) ? r.data.prices : [];
+      const ahora = Date.now();
+      const vig = x => { const d = Date.parse(x.conditions?.start_time||0)||0, h = Date.parse(x.conditions?.end_time||0)||0; return (!d || d<=ahora) && (!h || h>ahora); };
+      const promo = ps.filter(x=>x.type==="promotion" && vig(x) && Number(x.amount)>0 && (!x.conditions?.context_restrictions?.length || x.conditions.context_restrictions.includes("channel_marketplace"))).sort((a,b)=>a.amount-b.amount)[0];
+      if(promo){ amount = Number(promo.amount)||0; regular = Number(promo.regular_amount)||0; meta = promo.metadata||{}; hasta = promo.conditions?.end_time||null; }
+    }catch(e){}
+  }
+  if(!(amount > 0 && regular > amount)) return null;
+  const tipo = meta.promotion_type || "PRICE_DISCOUNT";
+  return {tipo, nombre: PROMO_NOMBRES[tipo] ? PROMO_NOMBRES[tipo]+" (en ML)" : "Descuento en ML", precio:amount, original:regular,
+    pct: Math.round((1 - amount/regular)*1000)/10, hasta, desde:null, id: meta.promotion_id||null, seller_pct:null, meli_pct:null};
 }
 // De la lista de promociones de una publicación: la activa (started) y la próxima programada (pending)
 function promoResumir(lista){
@@ -18745,7 +18773,7 @@ async function compatImportar(input){
   }catch(e){ toast("No se pudo leer el Excel: "+(e.message||e),"err",6000); }
 }
 
-const NEXO_VERSION = "v94";
+const NEXO_VERSION = "v95";
 const NEXO_SOPORTE_WA = "5491160123520";
 const NEXO_SOPORTE_MAIL = "gestion.nexo.soft@gmail.com"; // Número de WhatsApp de soporte, solo dígitos con código de país (ej. 5491112345678). Vacío = no se muestra.
 const AYUDA_MANUAL = [
