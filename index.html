@@ -743,6 +743,18 @@ html[data-theme="dark"] .login-logo .brand{color:var(--text);}
            onkeydown="if(event.key==='Enter') login()">
     <button id="btnLogin" onclick="login()">Ingresar</button>
     <div class="login-error" id="loginError">Email o clave incorrectos.</div>
+    <div id="loginOlvideWrap" style="text-align:center;margin-top:12px;"><a href="#" onclick="olvideClave();return false;" style="font-size:13px;color:#7c3aed;text-decoration:none;">¿Olvidaste tu clave?</a></div>
+    <div id="loginInfo" style="display:none;font-size:13px;text-align:center;margin-top:10px;color:#15803d;line-height:1.4;"></div>
+  </div>
+  <div class="login-box" id="recuperarBox" style="display:none;">
+    <div class="login-logo">
+      <div class="brand" style="font-size:34px;letter-spacing:6px;margin-bottom:6px;">NE<span>X</span>O</div>
+      <div class="sub">Elegí tu clave nueva</div>
+    </div>
+    <input type="password" id="recPass1" placeholder="Clave nueva (mínimo 6 caracteres)" autocomplete="new-password">
+    <input type="password" id="recPass2" placeholder="Repetí la clave nueva" autocomplete="new-password" onkeydown="if(event.key==='Enter') guardarClaveNueva()">
+    <button id="btnRecGuardar" onclick="guardarClaveNueva()">Guardar clave e ingresar</button>
+    <div class="login-error" id="recError"></div>
   </div>
 </div>
 
@@ -3974,6 +3986,71 @@ let proveedoresDB = [];
 // ================================================================
 // LOGIN / LOGOUT
 // ================================================================
+// ── Recuperar clave (¿Olvidaste tu clave?) ──
+const _nxRecuperacion = (function(){
+  try{
+    const h = (location.hash||"").replace(/^#/, "");
+    if(!/access_token=|error_code=/.test(h)) return null;
+    const p = new URLSearchParams(h);
+    history.replaceState(null, document.title, location.pathname + location.search);
+    if(p.get("error_code") || p.get("error")) return {error: p.get("error_description") || p.get("error_code") || "Link inválido"};
+    if(p.get("type") === "recovery" && p.get("access_token")) return {token: p.get("access_token")};
+  }catch(e){}
+  return null;
+})();
+async function olvideClave(){
+  const email = document.getElementById("emailInput").value.trim();
+  const err = document.getElementById("loginError"), info = document.getElementById("loginInfo");
+  err.style.display = "none"; info.style.display = "none";
+  if(!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){
+    err.textContent = "Escribí tu email arriba y después tocá «¿Olvidaste tu clave?»."; err.style.display = "block";
+    document.getElementById("emailInput").focus(); return;
+  }
+  try{
+    const r = await _fetchOriginal(SB_URL+"/auth/v1/recover?redirect_to="+encodeURIComponent(location.origin+location.pathname), {
+      method:"POST", headers:{"apikey":SB_KEY,"Content-Type":"application/json"}, body:JSON.stringify({email})
+    });
+    if(r.status === 429){ err.textContent = "Se pidieron demasiados mails seguidos. Esperá un rato y probá de nuevo."; err.style.display = "block"; return; }
+    if(!r.ok && r.status >= 500){ err.textContent = "No se pudo enviar el mail. Probá más tarde."; err.style.display = "block"; return; }
+    info.innerHTML = "📧 Si <b>"+email.replace(/</g,"&lt;")+"</b> está registrado, te llegó un mail con un link para crear una clave nueva.<br>Revisá también la carpeta de spam.";
+    info.style.display = "block";
+  }catch(e){ err.textContent = "No se pudo conectar. Revisá internet."; err.style.display = "block"; }
+}
+function mostrarRecuperarClave(){
+  const box = document.querySelector("#loginScreen .login-box");
+  if(box && box.id !== "recuperarBox") box.style.display = "none";
+  document.getElementById("recuperarBox").style.display = "";
+  setTimeout(()=>document.getElementById("recPass1").focus(), 50);
+}
+async function guardarClaveNueva(){
+  const p1 = document.getElementById("recPass1").value, p2 = document.getElementById("recPass2").value;
+  const err = document.getElementById("recError"), btn = document.getElementById("btnRecGuardar");
+  err.style.display = "none";
+  if(p1.length < 6){ err.textContent = "La clave tiene que tener al menos 6 caracteres."; err.style.display = "block"; return; }
+  if(p1 !== p2){ err.textContent = "Las dos claves no coinciden."; err.style.display = "block"; return; }
+  btn.disabled = true; btn.textContent = "Guardando...";
+  try{
+    const r = await _fetchOriginal(SB_URL+"/auth/v1/user", {
+      method:"PUT", headers:{"apikey":SB_KEY,"Content-Type":"application/json","Authorization":"Bearer "+_nxRecuperacion.token},
+      body:JSON.stringify({password:p1})
+    });
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok){
+      const m = (d.msg||d.message||d.error_description||"")+"";
+      err.textContent = /same|different/i.test(m) ? "La clave nueva tiene que ser distinta de la anterior."
+        : (r.status===401||r.status===403) ? "El link venció. Volvé a pedir «¿Olvidaste tu clave?»." : ("No se pudo guardar la clave. "+m);
+      err.style.display = "block"; return;
+    }
+    const email = (d.email || (d.user&&d.user.email) || "").trim();
+    document.getElementById("recuperarBox").style.display = "none";
+    const box = document.querySelector("#loginScreen .login-box"); if(box) box.style.display = "";
+    document.getElementById("emailInput").value = email;
+    document.getElementById("passInput").value = p1;
+    document.getElementById("recPass1").value = ""; document.getElementById("recPass2").value = "";
+    await login();
+  }catch(e){ err.textContent = "No se pudo conectar. Revisá internet."; err.style.display = "block"; }
+  finally{ btn.disabled = false; btn.textContent = "Guardar clave e ingresar"; }
+}
 async function login(){
   const email = document.getElementById("emailInput").value.trim();
   const pass = document.getElementById("passInput").value;
@@ -17695,6 +17772,12 @@ window.addEventListener("load", async function(){
     const em = localStorage.getItem("nexo_email");
     if(em) document.getElementById("emailInput").value = em;
   }catch(e){}
+  if(_nxRecuperacion){
+    if(_nxRecuperacion.token){ mostrarRecuperarClave(); return; }
+    const err = document.getElementById("loginError");
+    err.textContent = "El link para recuperar la clave venció o ya se usó. Pedí uno nuevo con «¿Olvidaste tu clave?».";
+    err.style.display = "block";
+  }
   if(await restaurarSesion()) entrarAlPanel();
 });
 
@@ -18773,7 +18856,7 @@ async function compatImportar(input){
   }catch(e){ toast("No se pudo leer el Excel: "+(e.message||e),"err",6000); }
 }
 
-const NEXO_VERSION = "v95";
+const NEXO_VERSION = "v96";
 const NEXO_SOPORTE_WA = "5491160123520";
 const NEXO_SOPORTE_MAIL = "gestion.nexo.soft@gmail.com"; // Número de WhatsApp de soporte, solo dígitos con código de país (ej. 5491112345678). Vacío = no se muestra.
 const AYUDA_MANUAL = [
