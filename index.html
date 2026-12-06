@@ -5230,18 +5230,29 @@ function renderImportarML(){
   const act = filas.length - nuevos;
   const multi = filas.filter(f=>f.otras.length).length;
   _setImpEstado(`✅ Se leyeron ${pubs.length} publicaciones. Revisá y tocá "Importar".`);
+  const fil = impML.filtro || "";
+  const tarj = (clave, label, valor, color) => {
+    const on = fil === clave;
+    return `<div class="stat-card" role="button" tabindex="0" onclick="impMLFiltrar('${clave}')" onkeydown="if(event.key==='Enter')impMLFiltrar('${clave}')" title="${on?'Mostrar todos':'Mostrar solo estos'}" style="cursor:pointer;${on?'outline:2.5px solid var(--accent,#7c3aed);outline-offset:-2px;box-shadow:0 0 0 4px rgba(124,58,237,.12);':''}"><div class="label">${label}${on?' · <b>filtrando</b>':''}</div><div class="value ${color}">${valor}</div></div>`;
+  };
   document.getElementById("impMLResumen").innerHTML = `
     <div class="stat-card"><div class="label">Publicaciones</div><div class="value">${pubs.length}</div></div>
-    <div class="stat-card"><div class="label">SKU distintos</div><div class="value">${filas.length}</div></div>
-    <div class="stat-card"><div class="label">Productos nuevos</div><div class="value green">${nuevos}</div></div>
-    <div class="stat-card"><div class="label">Ya en catálogo (se actualizan)</div><div class="value blue">${act}</div></div>
-    <div class="stat-card"><div class="label">SKU con varias publicaciones</div><div class="value orange">${multi}</div></div>
-    <div class="stat-card"><div class="label">Sin SKU (no se importan)</div><div class="value red">${sinSku.length}</div></div>`;
+    ${tarj("", "SKU distintos", filas.length, "")}
+    ${tarj("nuevos", "Productos nuevos", nuevos, "green")}
+    ${tarj("existentes", "Ya en catálogo (se actualizan)", act, "blue")}
+    ${tarj("multi", "SKU con varias publicaciones", multi, "orange")}
+    ${tarj("sinsku", "Sin SKU (no se importan)", sinSku.length, "red")}`;
   const tipo = p => p.es_catalogo ? `<span class="badge badge-blue">📘 Catálogo</span>` : `<span class="badge badge-gray">Tradicional</span>`;
   const est = p => { const i = estadoMLInfo(p.estado); return i ? `<span class="badge" style="background:${i.bg};color:${i.color};">${i.label}</span>` : ""; };
   const link = p => `<a href="${esc(p.permalink)}" target="_blank" rel="noopener">${esc(p.ml_item_id)}</a>`;
   const q = (document.getElementById("impMLBuscar")?.value||"").trim().toLowerCase();
-  const visibles = filas.filter(f=>!q || (f.sku+" "+f.principal.titulo+" "+f.principal.ml_item_id+" "+f.otras.map(o=>o.ml_item_id).join(" ")).toLowerCase().includes(q));
+  const visibles = filas.filter(f=>{
+    if(fil==="nuevos" && f.existente) return false;
+    if(fil==="existentes" && !f.existente) return false;
+    if(fil==="multi" && !f.otras.length) return false;
+    if(fil==="sinsku") return false;
+    return true;
+  }).filter(f=>!q || (f.sku+" "+f.principal.titulo+" "+f.principal.ml_item_id+" "+f.otras.map(o=>o.ml_item_id).join(" ")).toLowerCase().includes(q));
   impML.visibles = visibles;
   document.getElementById("impMLBody").innerHTML = visibles.map(f=>{
     const p = f.principal, e = f.existente, i = filas.indexOf(f);
@@ -5262,7 +5273,7 @@ function renderImportarML(){
       <td style="font-size:11px;">${f.otras.length ? f.otras.map(o=>`${link(o)} ${o.es_catalogo?"📘":""} ${esc(estadoMLInfo(o.estado)?.label||o.estado)}`).join("<br>") : "—"}</td>
       <td>${accion}</td>
     </tr>`;
-  }).join("") || `<tr><td colspan="6" style="text-align:center;color:var(--text-soft);padding:16px;">${filas.length?"Ningún producto coincide con la búsqueda":"Ninguna publicación tiene SKU cargado"}</td></tr>`;
+  }).join("") || `<tr><td colspan="6" style="text-align:center;color:var(--text-soft);padding:16px;">${fil==="sinsku"?"Las publicaciones sin SKU están abajo ⬇️":filas.length?"Ningún producto coincide con el filtro o la búsqueda":"Ninguna publicación tiene SKU cargado"}</td></tr>`;
   impMLActualizarContador();
   document.getElementById("impMLSinSku").innerHTML = sinSku.length ? `
     <div style="font-weight:700;margin:16px 0 6px;">⚠️ Publicaciones sin SKU (${sinSku.length}) — no entran al catálogo</div>
@@ -5273,6 +5284,13 @@ function renderImportarML(){
     </tbody></table></div>` : "";
   document.getElementById("btnImpMLConfirmar").style.display = filas.length ? "" : "none";
   document.getElementById("impMLHerramientas").style.display = filas.length ? "" : "none";
+}
+// Tocar una tarjeta del resumen filtra la lista (otra vez la misma tarjeta = todos)
+function impMLFiltrar(clave){
+  if(!impML) return;
+  impML.filtro = (impML.filtro === clave) ? "" : clave;
+  renderImportarML();
+  if(impML.filtro === "sinsku"){ const el = document.getElementById("impMLSinSku"); if(el && el.scrollIntoView) el.scrollIntoView({behavior:"smooth", block:"start"}); }
 }
 function impMLMarcar(i, v){
   if(!impML || !impML.filas[i]) return;
@@ -18944,7 +18962,7 @@ async function compatImportar(input){
   }catch(e){ toast("No se pudo leer el Excel: "+(e.message||e),"err",6000); }
 }
 
-const NEXO_VERSION = "v98";
+const NEXO_VERSION = "v99";
 const NEXO_SOPORTE_WA = "5491160123520";
 const NEXO_SOPORTE_MAIL = "gestion.nexo.soft@gmail.com"; // Número de WhatsApp de soporte, solo dígitos con código de país (ej. 5491112345678). Vacío = no se muestra.
 const AYUDA_MANUAL = [
