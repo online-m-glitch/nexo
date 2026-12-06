@@ -2467,6 +2467,8 @@ html[data-theme="dark"] .login-logo .brand{color:var(--text);}
                 <option value="inactiva">🔴 Inactiva (cerrada/otro)</option>
                 <option value="sin_sincronizar">Sin sincronizar</option>
                 <option value="promo">🏷️ En promoción</option>
+                <option value="cat_pierde">⚠️ Perdiendo en catálogo</option>
+                <option value="cat_gana">🏆 Ganando en catálogo</option>
               </select>
               <div style="position:relative;">
                 <button type="button" class="btn btn-ghost" onclick="toggleMenuColumnasAnalisis()" title="Elegir qué columnas mostrar">⚙️ Columnas</button>
@@ -8938,8 +8940,12 @@ function rpzMargenGlobal(){ const v = Number(appConfig && appConfig.repricer && 
 async function rpzCargar(forzar){
   if(rpz.cargado && !forzar) return;
   try{
-    const filas = await sbGet("nexo_repricer", "select=sku,activo,margen_min,precio_pendiente,pendiente_at");
-    rpz.activos = {}; (filas||[]).forEach(f=>{ if(f.activo) rpz.activos[f.sku] = f; });
+    const filas = await sbGet("nexo_repricer", "select=sku,activo,margen_min,precio_pendiente,pendiente_at,manual_hasta,manual_precio");
+    rpz.activos = {}; rpz.manual = {};
+    (filas||[]).forEach(f=>{
+      if(f.activo) rpz.activos[f.sku] = f;
+      else if(f.manual_hasta && new Date(f.manual_hasta) > new Date()) rpz.manual[f.sku] = f;
+    });
     rpz.cargado = true;
   }catch(e){ console.warn("Repricer:", e); }
 }
@@ -8949,6 +8955,8 @@ function rpzBotonFila(p){
   if(!p.ml_item_id) return "";
   if(!rpz.cargado && !rpz._pidiendo){ rpz._pidiendo = true; rpzCargar().then(()=>{ if(Object.keys(rpz.activos).length) try{ renderAnalisis(); }catch(e){} }); }
   const on = rpzEsActivo(p.sku);
+  const man = rpz.manual && rpz.manual[p.sku];
+  if(man) return `<button class="btn btn-ghost admin-only rpz-btn" style="padding:4px 6px;font-size:11px;background:#fff7e6;border-color:var(--orange);" onclick="rpzCancelarManual('${esc(p.sku)}')" title="Precio manual hasta las ${rpzHora(man.manual_hasta)}. Después el 🤖 vuelve solo a su regla. Clic para volver ya.">✋</button>`;
   return `<button class="btn btn-ghost admin-only rpz-btn" style="padding:4px 6px;font-size:11px;${on?'background:#e8f7ee;border-color:var(--green);':'opacity:.55;'}" onclick="rpzToggle('${esc(p.sku)}')" title="${on?'Precio automático NEXO ACTIVO: cada hora pone $1 menos que el competidor más barato sin bajar del '+(rpz.activos[p.sku].margen_min||rpzMargenGlobal())+'% de margen. Clic para desactivar.':'Activar precio automático NEXO ($1 menos que el competidor más barato, sin bajar del margen mínimo)'}">🤖</button>`;
 }
 async function rpzToggle(sku){
@@ -8956,7 +8964,8 @@ async function rpzToggle(sku){
   const on = !rpzEsActivo(sku);
   if(on && !confirm(`¿Activar el precio automático NEXO para ${sku}?\n\nCada hora NEXO va a poner el precio $1 por debajo del competidor más barato (subiendo o bajando), sin dejar el margen por debajo del ${rpzMargenGlobal()}%.`)) return;
   try{
-    await sbUpsert("nexo_repricer", {sku, activo:on, updated_at:new Date().toISOString()});
+    await sbUpsert("nexo_repricer", {sku, activo:on, manual_hasta:null, manual_precio:null, updated_at:new Date().toISOString()});
+    if(rpz.manual) delete rpz.manual[sku];
     if(on) rpz.activos[sku] = {sku, activo:true, margen_min:null}; else delete rpz.activos[sku];
     try{ renderAnalisis(); }catch(e){}
     if(on){
@@ -9046,6 +9055,33 @@ async function rpzCargarLog(){
 }
 
 // Precio calculado que queda esperando porque la publicación está pausada (ML no deja cambiarlo)
+function rpzHora(iso){ try{ return new Date(iso).toLocaleString("es-AR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}); }catch(e){ return ""; } }
+// ✋ Precio manual temporal: el 🤖 queda en pausa y vuelve solo a su regla cuando vence (lo reactiva el servidor en la corrida de precios)
+async function rpzPausarManual(sku, precio, horas){
+  const hasta = new Date(Date.now() + (horas||6)*3600*1000).toISOString();
+  await sbUpsert("nexo_repricer", {sku, activo:false, manual_hasta:hasta, manual_precio:precio, updated_at:new Date().toISOString()});
+  const prev = rpz.activos[sku] || {sku};
+  delete rpz.activos[sku];
+  rpz.manual = rpz.manual || {};
+  rpz.manual[sku] = Object.assign({}, prev, {activo:false, manual_hasta:hasta, manual_precio:precio});
+  return hasta;
+}
+async function rpzCancelarManual(sku){
+  if(checkViewer("Precio automático NEXO")) return;
+  const m = rpz.manual && rpz.manual[sku]; if(!m) return;
+  if(!confirm(`${sku} tiene precio manual hasta las ${rpzHora(m.manual_hasta)}.\n\n¿Volver ya al 🤖? Va a recalcular el precio con su regla (sin bajar del margen mínimo).`)) return;
+  try{
+    await sbUpsert("nexo_repricer", {sku, activo:true, manual_hasta:null, manual_precio:null, updated_at:new Date().toISOString()});
+    delete rpz.manual[sku]; rpz.activos[sku] = Object.assign({}, m, {activo:true, manual_hasta:null});
+    try{ renderAnalisis(); }catch(e){}
+    toast(`🤖 ${sku}: vuelve a la regla. Recalculando…`,"ok",4000);
+    rpzEjecutar(false, sku);
+  }catch(e){ toast("No se pudo: "+e.message,"err",6000); }
+}
+function rpzEtiquetaManual(p){
+  const m = rpz.manual && rpz.manual[p.sku]; if(!m) return "";
+  return `<div style="text-align:right;margin-top:3px;"><span title="Precio puesto a mano. A esa hora el 🤖 vuelve solo a su regla." style="display:inline-block;font-size:10px;font-weight:700;color:#b45309;background:#fff7e6;border:1px solid #fcd9a6;border-radius:6px;padding:1px 6px;">✋ manual hasta ${rpzHora(m.manual_hasta)}</span></div>`;
+}
 function rpzEtiquetaPend(p){
   const r = rpz.activos[p.sku]; if(!r || !r.precio_pendiente) return "";
   return `<div style="text-align:right;margin-top:3px;"><span title="Publicación pausada: ML no deja cambiar el precio ahora. Cuando se active, NEXO pone este precio solo (regla: competidor − $1 sin bajar del margen mínimo)." style="display:inline-block;font-size:10px;font-weight:700;padding:2px 6px;border-radius:10px;background:#fef3c7;color:#b45309;cursor:help;white-space:nowrap;">🤖 ⏳ $${fmt(r.precio_pendiente)} al activarse</span></div>`;
@@ -9095,12 +9131,18 @@ if(typeof compUsarPrecio === "function"){
     const m = (typeof calcAnaliMLConPrecio === "function" && calcAnaliMLConPrecio(p, precio)) || null;
     const mTxt = m ? String(Math.round(m.margenPct*10)/10).replace(".", ",")+"%" : "";
     if(rpzEsActivo(sku)){
-      // Con el 🤖 activo no se toca el piso del producto: el 🤖 aplica la regla (mínimo 8,5%; para no perder la venta
-      // puede bajar hasta 5% como máximo 6 h y avisa por Telegram). Acá solo se lo hace correr ya.
-      if(!confirm(`${sku} tiene el 🤖 activo.\n\nPara quedar en $${fmt(precio)} el margen sería ${mTxt}. El 🤖 decide solo: sigue al competidor sin bajar del ${String(rpzMargenGlobal()).replace(".", ",")}%, y si hace falta baja hasta 5% por un máximo de 6 h (te avisa por Telegram).\n\n¿Aplicar ahora?`)) return;
+      // Con el 🤖 activo: precio manual por 6 h. El 🤖 queda en pausa y después vuelve solo a su regla.
+      const vuelve = rpzHora(new Date(Date.now()+6*3600*1000).toISOString());
+      const perd = m && m.margen < 0 ? `\n⚠️ Con ese precio PERDÉS $${fmt(Math.abs(m.margen))} por venta.` : "";
+      if(!confirm(`${sku} tiene el 🤖 activo.\n\n¿Publicar $${fmt(precio)} a mano por 6 horas?${mTxt ? `\nMargen con ese precio: ${mTxt}` : ""}${perd}\n\nEl 🤖 queda en pausa y a las ${vuelve} vuelve solo a su regla (sin bajar del margen mínimo).`)) return;
+      try{ await rpzPausarManual(sku, Math.round(precio), 6); }
+      catch(e){ toast("No se pudo pausar el 🤖: "+e.message,"err",6000); return; }
+      const inp2 = document.getElementById("precioAn_"+sku);
+      if(inp2) inp2.value = Math.round(precio);
       cerrarCompetencia();
-      try{ await rpzEjecutar(false, sku); toast(`🤖 ${sku}: precio recalculado ✅`,"ok",4000); }catch(e){ toast("No se pudo aplicar: "+e.message,"err",6000); }
-      try{ rpzCargar(true).then(rpzPintarActivos); }catch(e){}
+      if(inp2 && typeof actualizarPrecioAnalisis === "function") await actualizarPrecioAnalisis(sku);
+      else if(typeof nexoAplicarPrecioML === "function") await nexoAplicarPrecioML(p, Math.round(precio));
+      try{ renderAnalisis(); }catch(e){}
       return;
     }
     if(!confirm(`¿Publicar $${fmt(precio)} en MercadoLibre para ${sku}?${mTxt ? `\nMargen con ese precio: ${mTxt}` : ""}`)) return;
@@ -9387,6 +9429,11 @@ async function nexoAbrirLinkDirecto(){
   if(p.c && typeof clienteId!=="undefined" && clienteId && p.c !== clienteId){
     if(typeof esSuperadmin!=="undefined" && esSuperadmin && typeof saCambiarCliente==="function"){ toast("Cambiando a la cuenta del aviso…","ok",3000); await saCambiarCliente(p.c); return; }
     toast("Este aviso es de otra cuenta de NEXO.","err",6000); return;
+  }
+  if(navSeccionDelHash() === "analisis" && p.comp){
+    await nexoEsperar(()=>document.getElementById("sec-analisis")?.classList.contains("active") && (productos||[]).some(x=>x.sku===p.comp), 10000);
+    try{ abrirCompetencia(p.comp); }catch(e){}
+    return;
   }
   if(navSeccionDelHash() !== "atencion") return;
   const tab = ["preguntas","mensajes","reclamos"].includes(p.t) ? p.t : "preguntas";
@@ -12955,7 +13002,34 @@ function calcAnaliML(p){
   else { rec="Pérdida"; cls="badge-red"; }
   return { precio, precioMLReal, desactualizado, comision, comisionFixed, comisionPct, envio, impuesto, percepcion, recibis, margen, margenPct, rec, cls, comisionReal };
 }
+// 🏁 Estado en catálogo (lo revisa el servidor cada hora: nexo-catalogo → nexo_catalogo_estado; avisa por Telegram al perder)
+let catML = {}, _catAt = 0, _catPidiendo = false;
+async function catCargar(forzar){
+  if(_catPidiendo || (!forzar && Date.now()-_catAt < 10*60*1000)) return;
+  _catPidiendo = true;
+  try{
+    const filas = await sbGet("nexo_catalogo_estado","select=ml_item_id,sku,status,precio_actual,price_to_win,winner_precio,reason,boosts_faltan,status_desde,updated_at");
+    catML = {}; (filas||[]).forEach(f=>{ catML[String(f.ml_item_id).toUpperCase()] = f; });
+    _catAt = Date.now();
+    try{ const s=document.querySelector(".section.active"); if(s && s.id==="sec-analisis") renderAnalisis(); }catch(e){}
+  }catch(e){ _catAt = Date.now(); }
+  finally{ _catPidiendo = false; }
+}
+function catEstado(p){ return p && p.ml_item_id ? catML[String(p.ml_item_id).toUpperCase()] || null : null; }
+function catBadge(p){
+  const c = catEstado(p); if(!c) return "";
+  const desde = c.status_desde ? new Date(c.status_desde).toLocaleString("es-AR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}) : "";
+  if(c.status==="winning" || c.status==="sharing_first_place")
+    return `<span style="font-size:9px;padding:2px 6px;border-radius:10px;font-weight:700;color:#15803d;background:#e8f7ee;cursor:pointer;" title="${c.status==="winning"?"Ganando":"Compartiendo el primer lugar"} en catálogo${desde?" desde "+desde:""}" onclick="abrirCompetencia('${esc(p.sku)}')">🏆</span>`;
+  if(c.status==="competing"){
+    const falt = (c.boosts_faltan||[]).length ? " · Al ganador le suma: "+c.boosts_faltan.join(", ") : "";
+    const pw = c.price_to_win && Number(c.price_to_win) < Number(c.precio_actual) ? " · Para ganar: $"+fmt(c.price_to_win) : "";
+    return `<span style="font-size:9px;padding:2px 6px;border-radius:10px;font-weight:700;color:#b91c1c;background:#fde8e8;cursor:pointer;" title="Perdiendo en catálogo${desde?" desde "+desde:""} · Ganador: $${fmt(c.winner_precio||0)}${pw}${falt}" onclick="abrirCompetencia('${esc(p.sku)}')">⚠️ pierde</span>`;
+  }
+  return "";
+}
 function renderAnalisis(){
+  catCargar(false);
   const inpImp=document.getElementById("impuestoPctInput");
   if(inpImp && document.activeElement!==inpImp){ inpImp.value=(appConfig.impuesto_pct!=null)?appConfig.impuesto_pct:0; }
   const inpPer=document.getElementById("percepcionPctInput");
@@ -12988,6 +13062,8 @@ function renderAnalisis(){
     if(provFiltro && p.proveedor!==provFiltro) return false;
     if(filtroEstadoML){
       if(filtroEstadoML==="promo"){ if(!(promoInfo(p.sku)||{}).activa) return false; }
+      else if(filtroEstadoML==="cat_pierde"){ const c=catEstado(p); if(!c || c.status!=="competing") return false; }
+      else if(filtroEstadoML==="cat_gana"){ const c=catEstado(p); if(!c || !["winning","sharing_first_place"].includes(c.status)) return false; }
       else if(filtroEstadoML==="sin_sincronizar"){ if(p.estado_ml) return false; }
       else if(filtroEstadoML==="inactiva"){ if(!p.estado_ml || p.estado_ml==="active" || p.estado_ml==="paused") return false; }
       else { if(p.estado_ml!==filtroEstadoML) return false; }
@@ -13012,6 +13088,7 @@ function renderAnalisis(){
           ${p.ml_item_id?`<img src="${ML_LOGO_B64}" alt="Ver en ML" title="Abrir publicación en MercadoLibre" style="width:18px;height:18px;object-fit:contain;vertical-align:middle;cursor:pointer;" onclick="abrirPublicacionML('${esc(p.ml_item_id)}')">`:''}
           ${p.precio_dinamico?`<span class="badge badge-orange" style="font-size:9px;padding:2px 5px;cursor:pointer;" title="Tiene la etiqueta de 'Automatización de precios' — puede estar Activa o Pausada. Hacé clic para ver el estado real y poder desactivarla" onclick="verAutomatizacionPrecio('${esc(p.ml_item_id)}','${esc(p.sku)}')">🎯</span>`:''}
           ${p.es_catalogo?`<span class="badge badge-blue" style="font-size:9px;padding:2px 5px;" title="Es una publicación de Catálogo de MercadoLibre">📘</span>`:''}
+          ${catBadge(p)}
           ${eml?`<span style="font-size:9px;padding:2px 6px;border-radius:10px;font-weight:700;color:${eml.color};background:${eml.bg};" title="Estado de la publicación en ML">${eml.label}</span>`:''}
         </div>
       </td>
@@ -13023,7 +13100,7 @@ function renderAnalisis(){
           ${nxPrecioPrefijo(p)}<input type="number" step="any" id="precioAn_${esc(p.sku)}" data-moneda="${esc(p.precio_moneda||'')}" value="${nxPrecioInput(p,a)}" style="width:82px;padding:4px 6px;border:1.5px solid var(--border);border-radius:6px;font-size:12px;text-align:right;" ${p.ml_item_id?'':'disabled title="Vinculá una Publicación ML en Catálogo primero"'}>
           ${p.ml_item_id?`<button class="btn btn-ghost" style="padding:4px 8px;font-size:11px;" onclick="actualizarPrecioAnalisis('${esc(p.sku)}')" title="${p.precio_dinamico?'Tiene la etiqueta de precio dinámico — si está PAUSADA en ML podés actualizarlo igual; si está ACTIVA, va a fallar con el motivo exacto':'Actualizar este precio en MercadoLibre'}">💲</button>`:''}${rpzBotonFila(p)}
         </div>
-        <div style="font-size:10px;color:${a.desactualizado?'var(--red)':'var(--text-soft)'};text-align:right;">${a.precioMLReal?(a.desactualizado?'⚠️ desactualizado':'✓ real ML'):'* sin sincronizar'}</div>${nxPrecioEquiv(p,a)}${promoEtiqueta(p)}${rpzEtiquetaPend(p)}
+        <div style="font-size:10px;color:${a.desactualizado?'var(--red)':'var(--text-soft)'};text-align:right;">${a.precioMLReal?(a.desactualizado?'⚠️ desactualizado':'✓ real ML'):'* sin sincronizar'}</div>${nxPrecioEquiv(p,a)}${promoEtiqueta(p)}${rpzEtiquetaPend(p)}${rpzEtiquetaManual(p)}
       </td>
       ${celdaCompetencia(p)}
       <td class="num" style="color:var(--orange);cursor:help;" title="${a.comisionReal?('Cargo por vender: $'+fmt(a.comisionPct)+(a.comisionFixed>0?' + Costo por unidad: $'+fmt(a.comisionFixed):'')):'Comisión estimada (10%) — sincronizá para tener el dato real'}">$${fmt(a.comision)}${a.comisionReal?' ✓':' *'}</td>
@@ -18867,7 +18944,7 @@ async function compatImportar(input){
   }catch(e){ toast("No se pudo leer el Excel: "+(e.message||e),"err",6000); }
 }
 
-const NEXO_VERSION = "v97";
+const NEXO_VERSION = "v98";
 const NEXO_SOPORTE_WA = "5491160123520";
 const NEXO_SOPORTE_MAIL = "gestion.nexo.soft@gmail.com"; // Número de WhatsApp de soporte, solo dígitos con código de país (ej. 5491112345678). Vacío = no se muestra.
 const AYUDA_MANUAL = [
