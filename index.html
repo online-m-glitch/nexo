@@ -5563,7 +5563,7 @@ async function sincronizarFeesPublicaciones(){
   const ids = [...new Set(lista.map(p=>p.ml_item_id))];
   const items = {};
   for(let i=0;i<ids.length;i+=20){
-    const r = await mlGet("/items?ids="+ids.slice(i,i+20).join(",")+"&attributes=id,price,currency_id,listing_type_id,category_id,status,shipping,variations");
+    const r = await mlGet("/items?ids="+ids.slice(i,i+20).join(",")+"&attributes=id,price,currency_id,listing_type_id,category_id,status,shipping,variations,tags,sale_terms");
     if(r.ok && Array.isArray(r.data)) r.data.forEach(x=>{ if(x && x.code===200 && x.body) items[x.body.id] = x.body; });
     else { toast("❌ "+_mlError(r), "err", 6000); if(btn) btn.disabled = false; return; }
   }
@@ -5589,6 +5589,7 @@ async function sincronizarFeesPublicaciones(){
       if(logistic) qs.append("logistic_type", logistic);
       if(mode) qs.append("shipping_mode", mode);
       if(peso!=null) qs.append("billable_weight", peso);
+      { const tc = nxTagCuotas(it); if(tc) qs.append("tags", tc); }
       if(it.currency_id && esMonedaExt(it.currency_id)) qs.append("currency_id", it.currency_id);
       const fe = await mlGet("/sites/"+nexoSitio()+"/listing_prices?"+qs.toString());
       let opt = fe.ok ? fe.data : null;
@@ -13249,6 +13250,17 @@ async function revisarPreciosDinamicos(){
     toast(`🎯 Revisados: ${revisados} · Precio dinámico activo: ${activos} · Publicaciones de Catálogo: ${catalogo}`+(fallidos?` · ${fallidos} con error`:""),(activos||catalogo)?"err":"ok",7000);
   }
 }
+// Tag de cuotas sin interés de la publicación (3x, 6x, 12x_campaign, pcj, cuota simple, ahora-N…).
+// ML suma el costo de financiación a la comisión, así que hay que pasarlo a listing_prices.
+function nxTagCuotas(item){
+  const re = /^(mshops_)?(\d+x_campaign|pcj-co-funded|cuota-simple-\d+|ahora-\d+)$/;
+  let t = Array.isArray(item && item.tags) ? item.tags.find(x=>re.test(x)) : null;
+  if(!t && item && Array.isArray(item.sale_terms)){
+    const st = item.sale_terms.find(x=>x.id==="INSTALLMENTS_CAMPAIGN" && x.value_name);
+    if(st && re.test(st.value_name)) t = st.value_name;
+  }
+  return t || null;
+}
 async function sincronizarFeesML(){
   if(checkViewer("Sincronizar comisiones ML")) return;
   if(!mlToken){ await verificarTokenML(); }
@@ -13301,8 +13313,7 @@ async function sincronizarFeesML(){
     // (logistic_type, shipping_mode y billable_weight) para que el fixed fee coincida
     // con lo que realmente se cobra, y el tag de cuotas si la publicación tiene una
     // campaña activa (se detecta solo, sin necesidad de cargarlo a mano).
-    const TAGS_CUOTAS=["pcj-co-funded","3x_campaign","mshops_pcj-co-funded","mshops_3x_campaign","cuota-simple-3","mshops_cuota-simple-6","ahora-3","ahora-6","ahora-12"];
-    const tagCuotas = Array.isArray(item.tags) ? item.tags.find(t=>TAGS_CUOTAS.includes(t)) : null;
+    const tagCuotas = nxTagCuotas(item);
     const qs=new URLSearchParams({price:precio, listing_type_id:item.listing_type_id||"", category_id:item.category_id||""});
     if(logisticType) qs.append("logistic_type",logisticType);
     if(shippingMode) qs.append("shipping_mode",shippingMode);
@@ -18856,7 +18867,7 @@ async function compatImportar(input){
   }catch(e){ toast("No se pudo leer el Excel: "+(e.message||e),"err",6000); }
 }
 
-const NEXO_VERSION = "v96";
+const NEXO_VERSION = "v97";
 const NEXO_SOPORTE_WA = "5491160123520";
 const NEXO_SOPORTE_MAIL = "gestion.nexo.soft@gmail.com"; // Número de WhatsApp de soporte, solo dígitos con código de país (ej. 5491112345678). Vacío = no se muestra.
 const AYUDA_MANUAL = [
