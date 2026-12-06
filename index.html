@@ -12804,7 +12804,9 @@ function calcularSaldoProv(prov){
     if(m.tipo==="Compra") saldo+=Number(m.importe)||0;
     if(m.tipo==="Pago")   saldo-=Number(m.importe)||0;
   }
-  return saldo;
+  // Redondeo a centavos: sumar importes con decimales deja restos tipo 0,0000001 que se mostraban como "Deuda pendiente $0"
+  saldo = Math.round(saldo*100)/100;
+  return Math.abs(saldo) < 0.01 ? 0 : saldo;
 }
 async function registrarCC(){
   if(checkViewer("Registrar en Cuenta Corriente")) return;
@@ -18962,7 +18964,7 @@ async function compatImportar(input){
   }catch(e){ toast("No se pudo leer el Excel: "+(e.message||e),"err",6000); }
 }
 
-const NEXO_VERSION = "v99";
+const NEXO_VERSION = "v100";
 const NEXO_SOPORTE_WA = "5491160123520";
 const NEXO_SOPORTE_MAIL = "gestion.nexo.soft@gmail.com"; // Número de WhatsApp de soporte, solo dígitos con código de país (ej. 5491112345678). Vacío = no se muestra.
 const AYUDA_MANUAL = [
