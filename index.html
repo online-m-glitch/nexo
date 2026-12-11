@@ -1026,7 +1026,7 @@ html[data-theme="dark"] .login-logo .brand{color:var(--text);}
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>SKU</th><th>Producto</th><th>Proveedor</th><th>Stock Depósito</th><th title="Devoluciones defectuosas/dañadas que todavía no se resolvieron — no cuentan como vendible">En revisión</th><th title="Pedido a proveedor y todavía no ingresado (borrador, aprobado o enviado). Pasá el mouse para ver el detalle.">Pedido en camino</th><th>Stock Full ML</th><th>Ajuste Full ML</th><th>Stock Total</th><th>Vendido</th><th title="Última compra cargada (o último ingreso de stock). Pasá el mouse para ver proveedor y factura.">Última compra</th><th>Última venta</th><th>Estado</th></tr></thead>
+              <thead><tr><th>SKU</th><th>Producto</th><th>Proveedor</th><th>Stock Depósito</th><th title="Devoluciones defectuosas/dañadas que todavía no se resolvieron — no cuentan como vendible">En revisión</th><th title="Compra a proveedor todavía no ingresada al depósito (pedido en borrador, aprobado o enviado). Pasá el mouse para ver el detalle.">Compra en camino</th><th>Stock Full ML</th><th title="Unidades que mandaste a Full y MercadoLibre todavía no recibió (se revisa cada 2 h). Ya salieron del depósito y no figuran en Full.">🚚 En camino a Full</th><th>Ajuste Full ML</th><th title="Depósito + Full + lo que va en camino a Full">Stock Total</th><th>Vendido</th><th title="Última compra cargada (o último ingreso de stock). Pasá el mouse para ver proveedor y factura.">Última compra</th><th>Última venta</th><th>Estado</th></tr></thead>
               <tbody id="stockBody"></tbody>
             </table>
           </div>
@@ -1054,7 +1054,7 @@ html[data-theme="dark"] .login-logo .brand{color:var(--text);}
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>SKU</th><th>Producto</th><th>Proveedor</th><th title="Stock físico en tu depósito propio">Stock Depósito</th><th title="Stock disponible en el Full de MercadoLibre">Stock Full</th><th title="Depósito + Full — es la que se compara contra el mínimo">Total</th><th>Mín</th><th>Diferencia</th><th title="Pedido a proveedor y todavía no ingresado (borrador, aprobado o enviado). Pasá el mouse para ver el detalle.">Pedido en camino</th><th title="Lo que falta pedir: mínimo − total − en camino">A pedir</th><th title="Costo de lo que falta pedir">Costo repo ($)</th><th>Estado</th></tr></thead>
+              <thead><tr><th>SKU</th><th>Producto</th><th>Proveedor</th><th title="Stock físico en tu depósito propio">Stock Depósito</th><th title="Stock disponible en el Full de MercadoLibre">Stock Full</th><th title="Depósito + Full + en camino a Full — es la que se compara contra el mínimo">Total</th><th>Mín</th><th>Diferencia</th><th title="Compra a proveedor todavía no ingresada al depósito (borrador, aprobado o enviado). Pasá el mouse para ver el detalle.">Compra en camino</th><th title="Lo que falta pedir: mínimo − total − compra en camino">A pedir</th><th title="Costo de lo que falta pedir">Costo repo ($)</th><th>Estado</th></tr></thead>
               <tbody id="alertasBody"></tbody>
             </table>
             <div class="empty" id="alertasEmpty" style="display:none;"><div class="icon">✅</div><p>Todo el stock está por encima del mínimo.</p></div>
@@ -6248,8 +6248,9 @@ const STOCK_UBIC_OPC=[
   ["solo_full", "Solo en Full (depósito en 0)", f=>f.full>0 && f.dep<=0],
   ["ambos", "En depósito y en Full", f=>f.dep>0 && f.full>0],
   ["revision", "🔧 Con unidades en revisión", f=>f.revision>0],
-  ["camino", "🚚 Con pedido en camino", f=>cantidadPendientePedido(f.p.sku)>0],
-  ["ninguno", "⛔ Sin stock en ningún lado", f=>f.dep<=0 && f.full<=0 && f.revision<=0]
+  ["camino", "🧾 Con compra en camino", f=>cantidadPendientePedido(f.p.sku)>0],
+  ["camino_full", "🚚 En camino a Full", f=>(f.camFull||0)>0],
+  ["ninguno", "⛔ Sin stock en ningún lado", f=>f.dep<=0 && f.full<=0 && f.revision<=0 && !(f.camFull>0)]
 ];
 function stockUbicPasa(f){
   const v=document.getElementById("stockUbicFiltro")?.value||"";
@@ -6271,13 +6272,13 @@ function stockUbicContar(base){
 // ================================================================
 function renderStockStats(filas){
   const box = document.getElementById("stockStats"); if(!box) return;
-  let uDep=0, uFull=0, uRev=0, uCam=0, cDep=0, cFull=0, vVenta=0, vRecibis=0, sinPrecio=0, sinCosto=0, sinStock=0, conML=0;
+  let uCamF=0, uDep=0, uFull=0, uRev=0, uCam=0, cDep=0, cFull=0, vVenta=0, vRecibis=0, sinPrecio=0, sinCosto=0, sinStock=0, conML=0;
   filas.forEach(f=>{
     const p = f.p;
     if(f.total<=0) sinStock++;
     if(p.tipo==="combo") return;
     const dep = Math.max(0,f.dep), full = Math.max(0,f.full), u = dep+full, costo = Number(p.costo)||0;
-    uDep += dep; uFull += full; uRev += Math.max(0,f.revision||0); uCam += cantidadPendientePedido(p.sku);
+    uDep += dep; uFull += full; uRev += Math.max(0,f.revision||0); uCam += cantidadPendientePedido(p.sku); uCamF += Math.max(0,f.camFull||0);
     cDep += dep*costo; cFull += full*costo;
     if(u>0 && !costo) sinCosto++;
     if(u<=0) return;
@@ -6294,7 +6295,7 @@ function renderStockStats(filas){
     card("Valor a precio de venta", "$"+fmt(vVenta), `precios de ML de hoy${sinPrecio?` · ${sinPrecio} sin precio`:""}`, "var(--ml-blue)") +
     card("Recibirías (aprox.)", "$"+fmt(vRecibis), `neto de comisión, envío e impuestos est.`) +
     card("Ganancia potencial", "$"+fmt(margen), cTot>0?`${(margen/cTot*100).toFixed(0)}% sobre el costo`:"—", margen>=0?"var(--green)":"var(--red)") +
-    card("En camino", fmtN(uCam)+" u.", `${sinStock} producto(s) sin stock`);
+    card("En camino", `🚚 ${fmtN(uCamF)} · 🧾 ${fmtN(uCam)}`, `🚚 a Full (ML no lo recibió) · 🧾 compras a proveedor · ${sinStock} sin stock`);
 }
 
 // ================================================================
@@ -6306,7 +6307,7 @@ function renderAlertasStats(alertas){
   let aPedirU=0, costo=0, cubiertos=0, urgentes=0, sinCosto=0;
   const porProv = {};
   alertas.forEach(p=>{
-    const total = calcularStockDeposito(p.sku)+calcularStockFullML(p.sku), min = p.stockMin||0;
+    const total = calcularStockDeposito(p.sku)+calcularStockFullML(p.sku)+enCaminoFull(p.sku), min = p.stockMin||0;
     const aPedir = Math.max(0, min-total-cantidadPendientePedido(p.sku));
     if(!aPedir){ cubiertos++; return; }
     if(total<=0) urgentes++;
@@ -6980,6 +6981,7 @@ function fmlUnirReportes(grupos, reportes){
 }
 function renderFullEnvios(){
   const tb = document.getElementById("fmlEnviosBody"); if(!tb) return;
+  if(typeof fcCargar==="function") fcCargar(false);
   if(!_fmlRepCargado && typeof sbGet==="function" && !renderFullEnvios._cargando){ renderFullEnvios._cargando = true; fmlCargarReportes().finally(()=>renderFullEnvios._cargando=false); }
   const grupos = {};
   (movimientos||[]).filter(m=>m.tipo==="Envío a Full").forEach(m=>{
@@ -7012,9 +7014,18 @@ function renderFullEnvios(){
     const tagML = !r ? "" : esML ? `<div style="font-size:10.5px;margin-top:2px;color:${conDif?'var(--orange)':'var(--green)'};" title="${esc(r.estado)}">${conDif?"⚠️ ML: con diferencias":"✓ ML: recibido OK"}</div>`
       : `<div style="font-size:10.5px;margin-top:2px;color:var(--text-soft);">${esc(r.estado||"")}</div>`;
     const tagRep = g.soloReporte ? `<div style="font-size:10.5px;color:var(--text-soft);" title="Cargado desde el reporte de ML. No movió stock en NEXO.">📄 Reporte ML (no movió stock)</div>` : "";
+    const tagCam = (()=>{
+      if(g.soloReporte || !g.nro) return "";
+      let env=0, rec=0, hay=false;
+      Object.values(fullCamino).forEach(f=>(f.envios||[]).forEach(e=>{ if(String(e.envio)===String(g.nroNexo||g.nro)){ hay=true; env+=Number(e.enviado)||0; rec+=Number(e.recibido)||0; } }));
+      if(!hay) return "";
+      if(rec>=env) return `<div style="font-size:10.5px;margin-top:2px;color:var(--green);" title="ML ya registró el ingreso de todas las unidades">✅ Recibido en Full</div>`;
+      if(rec>0) return `<div style="font-size:10.5px;margin-top:2px;color:#b45309;" title="ML recibió ${rec} de ${env}">🚚 Recibido parcial (${rec}/${env})</div>`;
+      return `<div style="font-size:10.5px;margin-top:2px;color:#b45309;" title="ML todavía no registró el ingreso">🚚 En camino</div>`;
+    })();
     const tagNro = g.nroNexo ? `<div style="font-size:10.5px;color:var(--text-soft);">cargado en NEXO como #${esc(g.nroNexo)}</div>` : "";
     return `<tr style="cursor:pointer;${g.oculto?'opacity:.5;':''}" onclick="verEnvioFull(${i})" title="${g.oculto?'Quitado del listado — ':''}Ver el detalle completo">
-      <td>${fFecha(g.fecha)}</td><td>${g.nro?"#"+esc(g.nro):'<span style="color:var(--text-soft);">—</span>'}${tagNro}${tagML}${tagRep}</td>
+      <td>${fFecha(g.fecha)}</td><td>${g.nro?"#"+esc(g.nro):'<span style="color:var(--text-soft);">—</span>'}${tagNro}${tagML}${tagCam}${tagRep}</td>
       <td class="num">${Object.keys(g.items).length}</td><td class="num" style="font-weight:700;">${g.unidades}</td>
       <td style="font-size:11px;color:var(--text-soft);max-width:480px;">${det}</td>
       <td style="white-space:nowrap;"><button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();verEnvioFull(${i})">👁️ Ver</button>
@@ -12497,7 +12508,32 @@ function ultimaVentaFecha(sku){
   }
   return ultima;
 }
+// 🚚 En camino a Full: enviado a Full que ML todavía no recibió (servidor: nexo-full-camino → nexo_full_camino, cada 2 h)
+let fullCamino = {}, _fcAt = 0, _fcPidiendo = false;
+async function fcCargar(forzar){
+  if(_fcPidiendo || (!forzar && Date.now()-_fcAt < 5*60*1000)) return;
+  _fcPidiendo = true;
+  try{
+    const filas = await sbGet("nexo_full_camino","select=sku,enviado,recibido,pendiente,envios,error,updated_at");
+    fullCamino = {}; (filas||[]).forEach(f=>{ fullCamino[String(f.sku).toUpperCase().trim()] = f; });
+    _fcAt = Date.now();
+    try{ const sec=document.querySelector(".section.active"); if(sec && sec.id==="sec-stock") renderStock(); if(sec && sec.id==="sec-alertas") renderAlertas(); renderFullEnvios(); }catch(e){}
+  }catch(e){ _fcAt = Date.now(); }
+  finally{ _fcPidiendo = false; }
+}
+function enCaminoFull(sku){
+  const f = fullCamino[String(sku||"").toUpperCase().trim()];
+  return f && f.pendiente != null ? Math.max(0, Number(f.pendiente)||0) : 0;
+}
+function celdaEnCaminoFull(sku){
+  const f = fullCamino[String(sku||"").toUpperCase().trim()], n = enCaminoFull(sku);
+  if(!n) return `<td class="num" style="color:var(--text-soft);">—</td>`;
+  const env = (f.envios||[]).filter(e=>e.enviado>e.recibido).map(e=>`${e.envio?"Envío #"+e.envio:"Envío"} (${fFecha(e.fecha)}): ${e.enviado-e.recibido} de ${e.enviado} sin recibir`).join("\n");
+  const act = f.updated_at ? new Date(f.updated_at).toLocaleString("es-AR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}) : "";
+  return `<td class="num" style="font-weight:700;color:#b45309;" title="${esc(env)}${act?"\nRevisado con ML: "+act:""}">🚚 ${n}</td>`;
+}
 function renderStock(){
+  fcCargar(false);
   const q=(document.getElementById("stockBuscar")?.value||"").toLowerCase().trim();
   const selProv=document.getElementById("stockProveedorFiltro");
   const provFiltro=selProv?.value||"";
@@ -12521,14 +12557,15 @@ function renderStock(){
     const dep=calcularStockDeposito(p.sku);
     const revision=stockEnRevision(p.sku);
     const full=calcularStockFullML(p.sku);
-    const total=dep+full;
+    const camFull=enCaminoFull(p.sku);
+    const total=dep+full+camFull;
     const vend=calcularVendido(p.sku);
     const ultimaVenta=ultimaVentaFecha(p.sku);
     let estado, cls;
     if(total<=0){ estado="Sin stock"; cls="badge-red"; }
     else if(total<(p.stockMin||0)){ estado="Bajo mínimo"; cls="badge-orange"; }
     else { estado="Con stock"; cls="badge-green"; }
-    return {p, dep, revision, full, total, vend, ultimaVenta, estado, cls};
+    return {p, dep, revision, full, camFull, total, vend, ultimaVenta, estado, cls};
   }).filter(f=>!estadoFiltro || f.estado===estadoFiltro);
   stockUbicContar(filas);
   const _filasUbic = filas.filter(stockUbicPasa); filas.length = 0; filas.push(..._filasUbic);
@@ -12544,6 +12581,7 @@ function renderStock(){
       <td class="num" style="${revision>0?'color:var(--orange);font-weight:700;':'color:var(--text-soft);'}" title="${revision>0?revision+' unidad(es) de devolución defectuosa/dañada, todavía sin resolver':''}">${revision>0?revision:'—'}</td>
       ${celdaPedidoPendiente(p.sku)}
       <td class="num" style="font-weight:700;color:var(--ml-blue);">${full}</td>
+      ${celdaEnCaminoFull(p.sku)}
       <td>
         <div style="display:flex;align-items:center;gap:6px;">
           <input type="number" id="ajuste-${esc(p.sku)}" placeholder="nuevo valor"
@@ -12559,7 +12597,7 @@ function renderStock(){
       <td><span class="badge ${cls}">${estado}</span></td>
     </tr>`;
   });
-  document.getElementById("stockBody").innerHTML = rows.join("") || `<tr><td colspan="13" style="text-align:center;padding:24px;color:var(--text-soft);">${q||estadoFiltro||document.getElementById("stockUbicFiltro")?.value?"Sin resultados para ese filtro.":"Sin productos."}</td></tr>`;
+  document.getElementById("stockBody").innerHTML = rows.join("") || `<tr><td colspan="14" style="text-align:center;padding:24px;color:var(--text-soft);">${q||estadoFiltro||document.getElementById("stockUbicFiltro")?.value?"Sin resultados para ese filtro.":"Sin productos."}</td></tr>`;
 }
 async function guardarAjusteFullML(sku){
   if(checkViewer("Ajustar stock Full ML")) return;
@@ -12588,7 +12626,7 @@ function getAlertasFiltradas(){
   return productos.filter(p=>{
     const dep=calcularStockDeposito(p.sku);
     const full=calcularStockFullML(p.sku);
-    const bajoMin=(dep+full)<(p.stockMin||0);
+    const bajoMin=(dep+full+enCaminoFull(p.sku))<(p.stockMin||0);
     if(!bajoMin) return false;
     if(provFiltro && p.proveedor!==provFiltro) return false;
     if(!q) return true;
@@ -12601,6 +12639,7 @@ function getAlertasFiltradas(){
 }
 
 function renderAlertas(){
+  if(typeof fcCargar==="function") fcCargar(false);
   const selProv=document.getElementById("alertasProveedorFiltro");
 
   // Poblar el filtro de proveedores una sola vez (o si cambió la lista de proveedores)
@@ -12623,7 +12662,7 @@ function renderAlertas(){
   empty.style.display="none";
   cuerpo.innerHTML=alertas.map(p=>{
     const dep=calcularStockDeposito(p.sku), full=calcularStockFullML(p.sku);
-    const total=dep+full, min=p.stockMin||0;
+    const total=dep+full+enCaminoFull(p.sku), min=p.stockMin||0;
     const dif=total-min, urgente=total<=0;
     const camino=cantidadPendientePedido(p.sku), aPedir=Math.max(0,min-total-camino), cubierto=aPedir===0;
     const costoRepo=aPedir*(p.costo||0);
@@ -12649,14 +12688,14 @@ function exportarAlertasExcel(){
   if(!alertas.length){ toast("No hay alertas para exportar.","err"); return; }
   const filas=alertas.map(p=>{
     const dep=calcularStockDeposito(p.sku), full=calcularStockFullML(p.sku);
-    const total=dep+full, min=p.stockMin||0;
+    const total=dep+full+enCaminoFull(p.sku), min=p.stockMin||0;
     const dif=total-min, urgente=total<=0;
     const camino=cantidadPendientePedido(p.sku), aPedir=Math.max(0,min-total-camino);
     const costoRepo=aPedir*(p.costo||0);
     return {
       "SKU":p.sku, "Producto":p.nombre, "Proveedor":p.proveedor||"",
       "Stock Depósito":dep, "Stock Full":full, "Total":total, "Mín":min, "Diferencia":dif,
-      "Pedido en camino":camino, "A pedir":aPedir,
+      "En camino a Full":enCaminoFull(p.sku), "Compra en camino":camino, "A pedir":aPedir,
       "Costo repo ($)":costoRepo, "Estado":aPedir===0?"Cubierto con pedido":(urgente?"REPONER URGENTE":"Bajo mínimo")
     };
   });
@@ -18964,7 +19003,7 @@ async function compatImportar(input){
   }catch(e){ toast("No se pudo leer el Excel: "+(e.message||e),"err",6000); }
 }
 
-const NEXO_VERSION = "v101";
+const NEXO_VERSION = "v102";
 const NEXO_SOPORTE_WA = "5491160123520";
 const NEXO_SOPORTE_MAIL = "gestion.nexo.soft@gmail.com"; // Número de WhatsApp de soporte, solo dígitos con código de país (ej. 5491112345678). Vacío = no se muestra.
 const AYUDA_MANUAL = [
