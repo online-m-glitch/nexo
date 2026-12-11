@@ -10660,7 +10660,7 @@ function ccpRender(){
           <td><span class="badge ${p.estado==="enviado"?"badge-orange":"badge-blue"}">${p.estado==="enviado"?"📤 enviado":"✔️ aprobado"}</span></td>
           <td style="white-space:nowrap;" class="admin-only">
             ${x.aPagar>0 && typeof abrirPagoPP==="function"?`<button class="btn btn-success btn-sm" onclick="abrirPagoPP(${p.id})">💳 Pagar</button>`:""}
-            ${p.estado==="enviado" && typeof marcarRecibidoPP==="function"?`<button class="btn btn-primary btn-sm" onclick="marcarRecibidoPP(${p.id})">📦 Recibido</button>`:""}
+            ${(p.estado==="enviado"||p.estado==="aprobado") && typeof marcarRecibidoPP==="function"?`<button class="btn btn-primary btn-sm" onclick="marcarRecibidoPP(${p.id})">📦 Recibido</button>`:""}
           </td></tr>`; }).join("") || `<tr><td colspan="8" style="text-align:center;color:var(--text-soft);padding:14px;">No hay pedidos enviados de ese proveedor.</td></tr>`}</tbody>
     </table></div>`;
   if(typeof esAdmin==="function" && !esAdmin()) card.querySelectorAll(".admin-only").forEach(e=>e.style.display="none");
@@ -18098,7 +18098,7 @@ function renderPedidosProv(){
           ${p.estado!=="recibido"&&p.estado!=="cancelado"?`<button class="btn btn-ghost btn-sm admin-only" onclick="editarPedidoProv(${p.id})" title="Editar">✏️</button>`:""}
           ${p.estado==="aprobado"||p.estado==="borrador"||p.estado==="enviado"?`<button class="btn btn-success btn-sm admin-only" onclick="abrirEnviarPP(${p.id})" title="${p.estado==="enviado"?"Reenviar / copiar pedido":"Enviar al proveedor"}">${p.estado==="enviado"?"🔁":"📤"}</button>`:""}
           ${(p.estado==="aprobado"||p.estado==="enviado") && ppPagado(p) < (Number(p.total)||0)-0.5 ?`<button class="btn btn-success btn-sm admin-only" onclick="abrirPagoPP(${p.id})" title="Registrar un pago antes de recibir la mercadería (no cambia el stock)">💳 Pagar</button>`:""}
-          ${p.estado==="enviado"?`<button class="btn btn-primary btn-sm admin-only" onclick="marcarRecibidoPP(${p.id})" title="Marcar como recibido">📦 Recibido</button>`:""}
+          ${(p.estado==="enviado"||p.estado==="aprobado")?`<button class="btn btn-primary btn-sm admin-only" onclick="marcarRecibidoPP(${p.id})" title="Marcar como recibido">📦 Recibido</button>`:""}
           ${p.estado==="borrador"?`<button class="btn btn-danger btn-sm admin-only" onclick="cancelarPedidoProv(${p.id})" title="Cancelar">✕</button>`:""}
           <button class="btn btn-danger btn-sm admin-only" onclick="eliminarPedidoProv(${p.id})" title="Eliminar permanentemente" style="opacity:.7;">🗑️</button>
         </div>
@@ -18964,7 +18964,7 @@ async function compatImportar(input){
   }catch(e){ toast("No se pudo leer el Excel: "+(e.message||e),"err",6000); }
 }
 
-const NEXO_VERSION = "v100";
+const NEXO_VERSION = "v101";
 const NEXO_SOPORTE_WA = "5491160123520";
 const NEXO_SOPORTE_MAIL = "gestion.nexo.soft@gmail.com"; // Número de WhatsApp de soporte, solo dígitos con código de país (ej. 5491112345678). Vacío = no se muestra.
 const AYUDA_MANUAL = [
