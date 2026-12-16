@@ -3379,6 +3379,13 @@ html[data-theme="dark"] .login-logo .brand{color:var(--text);}
       <label>Precio a simular ($)</label>
       <input type="number" id="simPrecioInput" style="font-size:18px;font-weight:700;padding:10px 12px;" oninput="actualizarSimuladorPrecio()">
     </div>
+    <div id="simEnvioBox" style="margin:-6px 0 16px;font-size:12.5px;background:#fffaf0;border:1px solid #fde2b8;border-radius:8px;padding:9px 12px;">
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;">
+        <input type="checkbox" id="simEnvioGratis" onchange="_simEnvioTocado=true;actualizarSimuladorPrecio()"> 🚚 Ofrecer envío gratis <span id="simEnvioCosto" style="font-weight:400;color:var(--text-soft);"></span>
+      </label>
+      <div id="simEnvioNota" style="font-size:11px;color:var(--text-soft);margin-top:4px;"></div>
+      <div style="font-size:11px;color:var(--text-soft);margin-top:4px;">Envío gratis obligatorio en ML desde <span id="simUmbralMon">$</span> <input type="number" id="simUmbralEnvio" style="width:90px;padding:2px 5px;font-size:11px;" onchange="simGuardarUmbral(this.value)" title="Por debajo de este precio el envío gratis es opcional. Lo podés corregir si ML lo cambia."></div>
+    </div>
 
     <div style="background:#f0f4ff;border-radius:8px;padding:12px 14px;margin-bottom:18px;font-size:13px;" id="simResultado"></div>
 
@@ -3391,12 +3398,13 @@ html[data-theme="dark"] .login-logo .brand{color:var(--text);}
     </div>
 
     <div style="font-size:11px;color:var(--text-soft);margin-bottom:14px;">
-      💡 Estos son los precios que <strong>vos</strong> vas a cargar como mínimo/máximo en la Automatización de precios de MercadoLibre — NEXO no modifica nada acá, solo calcula.
+      💡 Probá precios acá; solo se cambia algo en MercadoLibre si tocás <strong>✅ Aplicar en ML</strong> (pide confirmación).
     </div>
 
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="document.getElementById('modalSimuladorPrecio').classList.remove('show')">Cerrar</button>
-      <button class="btn btn-primary" id="btnIrAPublicacionSim" onclick="abrirEdicionPublicacionML(_simProductoActual?.sku)" title="Te lleva a Mis Publicaciones, ya buscado por esta publicación">🔎 Buscar en Mis Publicaciones</button>
+      <button class="btn btn-ghost" id="btnIrAPublicacionSim" onclick="abrirEdicionPublicacionML(_simProductoActual?.sku)" title="Te lleva a Mis Publicaciones, ya buscado por esta publicación">🔎 Mis Publicaciones</button>
+      <button class="btn btn-success admin-only" id="btnAplicarSim" onclick="simAplicarEnML()" title="Publica este precio en MercadoLibre y, si cambiaste el envío gratis, también lo cambia en la publicación">✅ Aplicar en ML</button>
     </div>
   </div>
 </div>
@@ -12943,9 +12951,38 @@ function _tasaComisionPura(p){
   const tasa = Math.max(0, ((feeReal.fee_amount||0)-fijo) / (precioBase||1));
   return {comisionReal:true, tasa, fijo, envio: feeReal.shipping_cost||0};
 }
+// 🚚 Envío gratis en el simulador: por debajo del mínimo obligatorio de ML es opcional (se puede sacar al aplicar)
+let _simItem = null, _simEnvioTocado = false, _simEnvioCostoRef = 0;
+// Mínimo de envío gratis obligatorio por país y moneda (ML Uruguay publica en pesos y en dólares)
+const ML_ENVIO_OBLIG = { MLA:{ARS:33000}, MLU:{UYU:1000, USD:24} };
+function simMonedaItem(p){ return (_simItem && _simItem.currency_id) || (p && p.precio_moneda) || (typeof monedaLocal==="function" ? monedaLocal() : "") || ""; }
+function simUmbralEnvio(p){
+  const site = String((p && p.ml_item_id) || "").slice(0,3), mon = simMonedaItem(p);
+  const cfg = appConfig && appConfig.ml_envio_obligatorio_desde;
+  if(cfg && typeof cfg === "object" && Number(cfg[mon]) > 0) return Number(cfg[mon]);
+  if(typeof cfg === "number" && cfg > 0 && (!mon || mon === (typeof monedaLocal==="function" ? monedaLocal() : mon))) return cfg;
+  const def = ML_ENVIO_OBLIG[site] || {};
+  return Number(def[mon] || Object.values(def)[0]) || 0; // 0 = no se conoce (se toma como opcional)
+}
+async function simGuardarUmbral(v){
+  const n = Math.max(0, parseFloat(v)||0), mon = simMonedaItem(_simProductoActual) || "local";
+  const cfg = (appConfig.ml_envio_obligatorio_desde && typeof appConfig.ml_envio_obligatorio_desde === "object") ? Object.assign({}, appConfig.ml_envio_obligatorio_desde) : {};
+  cfg[mon] = n; appConfig.ml_envio_obligatorio_desde = cfg;
+  await sbGuardar("config", {key:"ml_envio_obligatorio_desde", value:cfg}).catch(()=>{});
+  actualizarSimuladorPrecio();
+}
+// ¿El envío gratis aplica a este precio? (obligatorio por encima del mínimo; opcional por debajo, según el tilde)
+function simEnvioAplica(p, precio){
+  const umbral = simUmbralEnvio(p);
+  if(umbral > 0 && precio >= umbral) return {aplica:true, obligatorio:true};
+  if(_simItem && Array.isArray(_simItem.shipping && _simItem.shipping.tags) && _simItem.shipping.tags.includes("mandatory_free_shipping") && precio >= (Number(_simItem.price)||Infinity)) return {aplica:true, obligatorio:true};
+  const chk = document.getElementById("simEnvioGratis");
+  return {aplica: chk ? chk.checked : true, obligatorio:false};
+}
 function calcConPrecioSimulado(p, precioSim){
   const costo=p.costo||0;
-  const {comisionReal, tasa, fijo, envio=0}=_tasaComisionPura(p);
+  let {comisionReal, tasa, fijo, envio=0}=_tasaComisionPura(p);
+  if(p===_simProductoActual){ envio = simEnvioAplica(p, precioSim).aplica ? (envio || _simEnvioCostoRef) : 0; }
   const impuestoPct = (appConfig.impuesto_pct!=null) ? Number(appConfig.impuesto_pct) : 0;
   const percepcionPct = (appConfig.percepcion_pct!=null) ? Number(appConfig.percepcion_pct) : 0;
 
@@ -12961,7 +12998,17 @@ function calcConPrecioSimulado(p, precioSim){
 // Despeja el precio necesario para lograr exactamente el margen objetivo (mismo modelo que calcConPrecioSimulado)
 function precioParaMargen(p, margenObjetivoPct){
   const costo=p.costo||0;
-  const {tasa, fijo, envio=0}=_tasaComisionPura(p);
+  let {tasa, fijo, envio=0}=_tasaComisionPura(p);
+  if(p===_simProductoActual){
+    const env = envio || _simEnvioCostoRef, chk = document.getElementById("simEnvioGratis");
+    envio = (chk && !chk.checked) ? 0 : env;
+    // Sin envío: si el precio resultante queda por encima del mínimo obligatorio, ahí sí hay que pagar el envío
+    const umbral = simUmbralEnvio(p);
+    if(!envio && env && umbral > 0){
+      const k0 = 1 - tasa - ((Number(appConfig.impuesto_pct)||0)/100) - ((Number(appConfig.percepcion_pct)||0)/100) - (margenObjetivoPct/100);
+      if(k0 > 0 && (fijo+costo)/k0 >= umbral) envio = env;
+    }
+  }
   const impuestoPct = (appConfig.impuesto_pct!=null) ? Number(appConfig.impuesto_pct) : 0;
   const percepcionPct = (appConfig.percepcion_pct!=null) ? Number(appConfig.percepcion_pct) : 0;
   const k = 1 - tasa - (impuestoPct/100) - (percepcionPct/100);
@@ -12970,6 +13017,52 @@ function precioParaMargen(p, margenObjetivoPct){
   return (fijo+envio+costo)/denom;
 }
 let _simProductoActual=null;
+async function simAplicarEnML(){
+  const p=_simProductoActual; if(!p || !p.ml_item_id) return;
+  if(checkViewer("Actualizar precio en ML")) return;
+  const precio = Math.round(parseFloat(document.getElementById("simPrecioInput").value)||0);
+  if(!precio){ toast("Cargá un precio válido.","err"); return; }
+  const ea = simEnvioAplica(p, precio), chk = document.getElementById("simEnvioGratis");
+  const quiereEnvio = ea.obligatorio ? true : !!(chk && chk.checked);
+  const actual = _simItem ? !!(_simItem.shipping && _simItem.shipping.free_shipping) : null;
+  const cambiaEnvio = actual!==null && actual!==quiereEnvio;
+  const r = calcConPrecioSimulado(p, precio);
+  const robot = typeof rpzEsActivo==="function" && rpzEsActivo(p.sku);
+  if(!confirm(`¿Aplicar en MercadoLibre para ${p.sku}?\n\n• Precio: $${fmt(precio)}`+(cambiaEnvio?`\n• Envío gratis: ${quiereEnvio?"ACTIVAR":"SACAR"}`:"")+`\n• Margen estimado: ${r.margenPct.toFixed(1)}%`+(robot?`\n\n🤖 Tiene precio automático: queda en pausa 6 h y después vuelve a su regla.`:""))) return;
+  if(!mlToken){ await verificarTokenML(); }
+  if(!mlToken){ toast("Primero conectá con MercadoLibre.","err"); return; }
+  mostrarCargando(true);
+  try{
+    if(robot && typeof rpzPausarManual==="function"){ try{ await rpzPausarManual(p.sku, precio, 6); }catch(e){} }
+    // Si se saca el envío gratis, primero el envío y después el precio (al bajar de precio ML ya no lo exige)
+    const ponerEnvio = async()=>{
+      const e = await mlReq("PUT", "/items/"+encodeURIComponent(p.ml_item_id), {shipping:{free_shipping:quiereEnvio}});
+      if(!e.ok){ const d=e.data||{}; throw new Error("envío gratis: "+(d.message||d.error||"ML no lo aceptó")+(Array.isArray(d.cause)&&d.cause.length?" — "+d.cause.map(c=>c.message||c.code).join(" · "):"")); }
+    };
+    if(cambiaEnvio && !quiereEnvio){
+      const pr = await pushPrecioML(p.ml_item_id, precio);
+      if(!pr.ok) throw new Error(pr.detalle||"no se pudo cambiar el precio");
+      await ponerEnvio();
+    } else {
+      if(cambiaEnvio) await ponerEnvio();
+      const pr = await pushPrecioML(p.ml_item_id, precio);
+      if(!pr.ok) throw new Error(pr.detalle||"no se pudo cambiar el precio");
+    }
+    // Reflejarlo ya en NEXO (el sync automático después trae los costos exactos de ML)
+    if(!feesML[p.sku]) feesML[p.sku]={fee_amount:0,fee_pct:0,shipping_cost:0,fee_fixed:0,ml_price:0};
+    const envioNuevo = quiereEnvio ? (r.envio||feesML[p.sku].shipping_cost||0) : 0;
+    feesML[p.sku].shipping_cost = envioNuevo;
+    if(typeof nexoFeeRaw==="function"){ nexoFeeRaw(p.sku,"ml_price",precio); nexoFeeRaw(p.sku,"shipping_cost",envioNuevo); }
+    await sbGuardar("mlfee",{sku:p.sku, ml_item_id:p.ml_item_id, fee_amount:(typeof feeRaw==="function"?feeRaw(p.sku).fee_amount:feesML[p.sku].fee_amount), fee_pct:feesML[p.sku].fee_pct, shipping_cost:envioNuevo, fee_fixed:(typeof feeRaw==="function"?feeRaw(p.sku).fee_fixed:feesML[p.sku].fee_fixed), ml_price:precio}).catch(()=>{});
+    if(typeof nexoSetPrecioML==="function") nexoSetPrecioML(p, precio);
+    await sbUpdate("productos","sku=eq."+encodeURIComponent(p.sku),{precio}).catch(()=>{});
+    if(_simItem){ _simItem.price = precio; _simItem.shipping = Object.assign({}, _simItem.shipping, {free_shipping:quiereEnvio}); }
+    toast(`✅ ${p.sku}: $${fmt(precio)}${cambiaEnvio?(quiereEnvio?" · envío gratis activado":" · envío gratis sacado"):""}`,"ok",6000);
+    try{ renderAnalisis(); }catch(e){}
+    actualizarSimuladorPrecio();
+  }catch(e){ toast("No se pudo aplicar: "+e.message,"err",9000); }
+  finally{ mostrarCargando(false); }
+}
 function abrirSimuladorPrecio(sku){
   const p=productos.find(x=>(x.sku||"").toUpperCase()===(sku||"").toUpperCase());
   if(!p) return;
@@ -12982,6 +13075,22 @@ function abrirSimuladorPrecio(sku){
 
   document.getElementById("simPrecioInput").value = Math.round((p.precio||feeReal?.ml_price||p.costo*1.5||0));
   document.getElementById("btnIrAPublicacionSim").style.display = p.ml_item_id ? "inline-flex" : "none";
+  const _ba = document.getElementById("btnAplicarSim"); if(_ba) _ba.style.display = p.ml_item_id ? "inline-flex" : "none";
+  // Envío gratis: estado actual de la publicación (se confirma con ML en segundo plano)
+  _simItem = null; _simEnvioTocado = false;
+  _simEnvioCostoRef = (feeReal && feeReal.shipping_cost) || ((typeof _nxEnvPub!=="undefined" && p.ml_item_id && _nxEnvPub[String(p.ml_item_id).toUpperCase()]) || {}).envio || 0;
+  const chk = document.getElementById("simEnvioGratis"); if(chk) chk.checked = _simEnvioCostoRef > 0;
+  const um = document.getElementById("simUmbralEnvio"); if(um) um.value = simUmbralEnvio(p) || "";
+  const umm = document.getElementById("simUmbralMon"); if(umm) umm.textContent = (typeof simMoneda==="function" ? simMoneda(simMonedaItem(p)) : "$");
+  if(p.ml_item_id && typeof mlGet==="function"){
+    mlGet("/items/"+encodeURIComponent(p.ml_item_id)+"?attributes=id,price,shipping").then(r=>{
+      if(_simProductoActual!==p || !r.ok || !r.data) return;
+      _simItem = r.data;
+      if(!_simEnvioTocado && chk) chk.checked = !!(r.data.shipping && r.data.shipping.free_shipping);
+      if(um) um.value = simUmbralEnvio(p) || "";
+      actualizarSimuladorPrecio();
+    }).catch(()=>{});
+  }
   actualizarSimuladorPrecio();
   document.getElementById("modalSimuladorPrecio").classList.add("show");
 }
@@ -12989,6 +13098,24 @@ function actualizarSimuladorPrecio(){
   const p=_simProductoActual;
   if(!p) return;
   const precioSim=parseFloat(document.getElementById("simPrecioInput").value)||0;
+  { // estado del tilde de envío gratis
+    const ea = simEnvioAplica(p, precioSim), chk = document.getElementById("simEnvioGratis"), nota = document.getElementById("simEnvioNota");
+    const costoTxt = document.getElementById("simEnvioCosto");
+    if(costoTxt) costoTxt.textContent = _simEnvioCostoRef ? `(te cuesta $${fmt(_simEnvioCostoRef)} por venta)` : "(costo: se conoce al aplicar)";
+    if(chk){
+      chk.disabled = ea.obligatorio;
+      if(ea.obligatorio) chk.checked = true;
+      // Por debajo del mínimo, si no lo tocaste, se simula sin envío gratis (es opcional y no conviene pagarlo)
+      else if(!_simEnvioTocado && simUmbralEnvio(p) > 0) chk.checked = false;
+    }
+    const actual = _simItem ? !!(_simItem.shipping && _simItem.shipping.free_shipping) : null;
+    if(nota){
+      const um = simUmbralEnvio(p);
+      nota.innerHTML = ea.obligatorio ? `A este precio el envío gratis es <b>obligatorio</b>${um?` (desde $${fmt(um)})`:""}.`
+        : (actual!==null && chk && chk.checked!==actual) ? `⚠️ Al aplicar, NEXO también va a <b>${chk.checked?"activar":"sacar"}</b> el envío gratis en la publicación.`
+        : `A este precio el envío gratis es opcional.${actual!==null?` Hoy la publicación ${actual?"lo ofrece":"no lo ofrece"}.`:""}`;
+    }
+  }
   const r=calcConPrecioSimulado(p, precioSim);
   const color = r.margenPct>=25?"#16a34a":r.margenPct>=10?"#ea7000":"#dc2626";
   document.getElementById("simResultado").innerHTML = `
@@ -19003,7 +19130,7 @@ async function compatImportar(input){
   }catch(e){ toast("No se pudo leer el Excel: "+(e.message||e),"err",6000); }
 }
 
-const NEXO_VERSION = "v102";
+const NEXO_VERSION = "v103";
 const NEXO_SOPORTE_WA = "5491160123520";
 const NEXO_SOPORTE_MAIL = "gestion.nexo.soft@gmail.com"; // Número de WhatsApp de soporte, solo dígitos con código de país (ej. 5491112345678). Vacío = no se muestra.
 const AYUDA_MANUAL = [
