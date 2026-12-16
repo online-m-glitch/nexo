@@ -8785,6 +8785,17 @@ function nexoFeeRaw(sku, campo, v){
   f[campo] = p && esMonedaExt(p.precio_moneda) ? aLocal(v, p.precio_moneda) : v;
 }
 function feeRaw(sku){ const f = feesML[sku]||{}; return f.__raw || f; }
+// Al cambiar el precio, la comisión guardada (que es un monto a un precio puntual) se recalcula al precio nuevo:
+// misma tasa y mismo costo fijo. El sincronizado automático después la confirma con ML.
+function nexoFeeANuevoPrecio(sku, precioNuevo){
+  const f = feesML[sku]; if(!f) return;
+  const r = feeRaw(sku), pv = Number(r.ml_price)||0, fee = Number(r.fee_amount)||0, fijo = Number(r.fee_fixed)||0;
+  if(!(pv > 0) || !(precioNuevo > 0) || !fee) return;
+  const tasa = Math.max(0, (fee - fijo) / pv);
+  const nuevo = Math.round((tasa*precioNuevo + fijo)*100)/100;
+  nexoFeeRaw(sku, "fee_amount", nuevo);
+  f.fee_pct = Math.round(nuevo/precioNuevo*10000)/100;
+}
 
 // Fila que se guarda en la base: valores originales y sin campos internos
 function nexoFilaProducto(data){
@@ -13048,12 +13059,12 @@ async function simAplicarEnML(){
       const pr = await pushPrecioML(p.ml_item_id, precio);
       if(!pr.ok) throw new Error(pr.detalle||"no se pudo cambiar el precio");
     }
-    // Reflejarlo ya en NEXO (el sync automático después trae los costos exactos de ML)
-    if(!feesML[p.sku]) feesML[p.sku]={fee_amount:0,fee_pct:0,shipping_cost:0,fee_fixed:0,ml_price:0};
-    const envioNuevo = quiereEnvio ? (r.envio||feesML[p.sku].shipping_cost||0) : 0;
-    feesML[p.sku].shipping_cost = envioNuevo;
-    if(typeof nexoFeeRaw==="function"){ nexoFeeRaw(p.sku,"ml_price",precio); nexoFeeRaw(p.sku,"shipping_cost",envioNuevo); }
-    await sbGuardar("mlfee",{sku:p.sku, ml_item_id:p.ml_item_id, fee_amount:(typeof feeRaw==="function"?feeRaw(p.sku).fee_amount:feesML[p.sku].fee_amount), fee_pct:feesML[p.sku].fee_pct, shipping_cost:envioNuevo, fee_fixed:(typeof feeRaw==="function"?feeRaw(p.sku).fee_fixed:feesML[p.sku].fee_fixed), ml_price:precio}).catch(()=>{});
+    // Reflejarlo ya en NEXO: comisión exacta y envío al precio nuevo (consulta a ML); el sync automático lo confirma después
+    try{ if(typeof nexoAplicarPrecioML==="function") await nexoAplicarPrecioML(p, precio); else nexoFeeANuevoPrecio(p.sku, precio); }catch(e){ nexoFeeANuevoPrecio(p.sku, precio); }
+    if(feesML[p.sku] && !quiereEnvio){
+      feesML[p.sku].shipping_cost = 0; if(typeof nexoFeeRaw==="function") nexoFeeRaw(p.sku,"shipping_cost",0);
+      try{ await sbUpdate("ml_fees","sku=eq."+encodeURIComponent(p.sku),{shipping_cost:0}); }catch(e){}
+    }
     if(typeof nexoSetPrecioML==="function") nexoSetPrecioML(p, precio);
     await sbUpdate("productos","sku=eq."+encodeURIComponent(p.sku),{precio}).catch(()=>{});
     if(_simItem){ _simItem.price = precio; _simItem.shipping = Object.assign({}, _simItem.shipping, {free_shipping:quiereEnvio}); }
@@ -13120,12 +13131,14 @@ function actualizarSimuladorPrecio(){
   const color = r.margenPct>=25?"#16a34a":r.margenPct>=10?"#ea7000":"#dc2626";
   document.getElementById("simResultado").innerHTML = `
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 16px;">
+      <div>Precio: <strong>$${fmt(precioSim)}</strong></div>
+      <div>Costo del producto: <strong>$${fmt(p.costo||0)}</strong></div>
       <div>Comisión: <strong>$${fmt(r.comision)}</strong></div>
       <div>Envío: <strong>$${fmt(r.envio)}</strong></div>
       <div>Impuesto: <strong>$${fmt(r.impuesto)}</strong></div>
       <div>Percepción: <strong>$${fmt(r.percepcion)}</strong></div>
-      <div>Recibís: <strong>$${fmt(r.recibis)}</strong></div>
-      <div>Ganancia: <strong style="color:${color};">$${fmt(r.margen)}</strong></div>
+      <div>Recibís de ML: <strong>$${fmt(r.recibis)}</strong></div>
+      <div>Ganancia (recibís − costo): <strong style="color:${color};">$${fmt(r.margen)}</strong></div>
     </div>
     <div style="margin-top:8px;font-size:16px;font-weight:800;color:${color};">Margen: ${r.margenPct.toFixed(1)}%</div>
   `;
@@ -13331,7 +13344,10 @@ async function actualizarPrecioAnalisis(sku){
     }
     // Actualizamos el precio real guardado localmente para que el análisis lo refleje ya mismo
     if(!feesML[sku]) feesML[sku]={fee_amount:0,fee_pct:0,shipping_cost:0,fee_fixed:0,ml_price:0};
-    const __rawP = res.data.price||nuevoPrecio; nexoFeeRaw(sku,"ml_price",__rawP);
+    const __rawP = res.data.price||nuevoPrecio;
+    // Comisión y envío al precio nuevo (consulta a ML la comisión exacta; si no puede, recalcula con la misma tasa)
+    try{ if(typeof nexoAplicarPrecioML==="function") await nexoAplicarPrecioML(p, __rawP); else nexoFeeANuevoPrecio(sku, __rawP); }catch(e){ nexoFeeANuevoPrecio(sku, __rawP); }
+    nexoFeeRaw(sku,"ml_price",__rawP);
     await sbGuardar("mlfee",{sku, ml_item_id:p.ml_item_id, fee_amount:feeRaw(sku).fee_amount, fee_pct:feesML[sku].fee_pct, shipping_cost:feesML[sku].shipping_cost, fee_fixed:feeRaw(sku).fee_fixed, ml_price:__rawP, raw:{}}).catch(()=>{});
     // También alineamos el precio de catálogo, para que no quede marcado como desactualizado
     nexoSetPrecioML(p, __rawP);
@@ -19130,7 +19146,7 @@ async function compatImportar(input){
   }catch(e){ toast("No se pudo leer el Excel: "+(e.message||e),"err",6000); }
 }
 
-const NEXO_VERSION = "v103";
+const NEXO_VERSION = "v104";
 const NEXO_SOPORTE_WA = "5491160123520";
 const NEXO_SOPORTE_MAIL = "gestion.nexo.soft@gmail.com"; // Número de WhatsApp de soporte, solo dígitos con código de país (ej. 5491112345678). Vacío = no se muestra.
 const AYUDA_MANUAL = [
