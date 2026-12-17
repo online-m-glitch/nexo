@@ -1091,6 +1091,7 @@ html[data-theme="dark"] .login-logo .brand{color:var(--text);}
           <div style="display:flex;align-items:center;gap:12px;margin:22px 0 10px;flex-wrap:wrap;">
             <h3 style="margin:0;font-size:15px;">Envíos registrados</h3>
             <label class="btn btn-ghost btn-sm admin-only" style="cursor:pointer;" title="Reportes 'Inbound-XXXX-detail_report.csv' que bajás de ML. Solo quedan como historial: no cambian el stock y no se duplican.">📄 Subir reportes de ML (CSV)<input type="file" accept=".csv,text/csv" multiple style="display:none;" onchange="fmlSubirReportes(this)"></label>
+            <button class="btn btn-ghost btn-sm admin-only" id="btnFcActualizar" onclick="fcActualizarAhora()" title="Vuelve a revisar ya qué recibió MercadoLibre de cada envío (reportes cargados + historial de Full)">🔄 Actualizar estado</button>
             <span id="fmlRepInfo" style="font-size:12px;color:var(--text-soft);"></span>
             <label id="fmlOcultosLbl" style="display:none;font-size:12px;color:var(--text-soft);"><input type="checkbox" id="fmlVerOcultos" onchange="renderFullEnvios()"> <span></span></label>
           </div>
@@ -7094,6 +7095,7 @@ async function fmlSubirReportes(input){
     catch(e){ toast("No se pudieron guardar los reportes: "+e.message,"err",6000); return; }
   }
   await fmlCargarReportes();
+  if(filas.length && typeof fcActualizarAhora==="function") fcActualizarAhora(true);
   const partes = [];
   if(nuevos.length) partes.push(`${nuevos.length} nuevo${nuevos.length===1?"":"s"}`);
   if(actualizados.length) partes.push(`${actualizados.length} actualizado${actualizados.length===1?"":"s"}`);
@@ -12539,6 +12541,24 @@ async function fcCargar(forzar){
     try{ const sec=document.querySelector(".section.active"); if(sec && sec.id==="sec-stock") renderStock(); if(sec && sec.id==="sec-alertas") renderAlertas(); renderFullEnvios(); }catch(e){}
   }catch(e){ _fcAt = Date.now(); }
   finally{ _fcPidiendo = false; }
+}
+// 🔄 Pide al servidor revisar ya los envíos de esta cuenta y vuelve a leer el resultado
+async function fcActualizarAhora(silencioso){
+  if(!silencioso && checkViewer("Actualizar estado de envíos")) return;
+  const btn = document.getElementById("btnFcActualizar"), txt = btn && btn.textContent;
+  if(btn){ btn.disabled = true; btn.textContent = "⏳ Revisando…"; }
+  try{
+    const r = await fetch(SB_URL+"/rest/v1/rpc/nexo_fullcamino_refrescar", {method:"POST",
+      headers:{"apikey":SB_KEY,"Authorization":"Bearer "+sbAuth(),"Content-Type":"application/json"}, body:"{}"});
+    if(!r.ok){ const d = await r.json().catch(()=>({})); throw new Error(d.message||("Error "+r.status)); }
+    // Los envíos con reporte de ML se resuelven en segundos; los demás consultan a ML de a poco
+    for(const seg of [6, 15, 35]){
+      await new Promise(res=>setTimeout(res, seg*1000));
+      await fcCargar(true);
+    }
+    if(!silencioso) toast("Estado de envíos actualizado ✅","ok");
+  }catch(e){ if(!silencioso) toast("No se pudo actualizar: "+e.message,"err",6000); }
+  finally{ if(btn){ btn.disabled = false; btn.textContent = txt; } }
 }
 function enCaminoFull(sku){
   const f = fullCamino[String(sku||"").toUpperCase().trim()];
@@ -19146,7 +19166,7 @@ async function compatImportar(input){
   }catch(e){ toast("No se pudo leer el Excel: "+(e.message||e),"err",6000); }
 }
 
-const NEXO_VERSION = "v104";
+const NEXO_VERSION = "v105";
 const NEXO_SOPORTE_WA = "5491160123520";
 const NEXO_SOPORTE_MAIL = "gestion.nexo.soft@gmail.com"; // Número de WhatsApp de soporte, solo dígitos con código de país (ej. 5491112345678). Vacío = no se muestra.
 const AYUDA_MANUAL = [
