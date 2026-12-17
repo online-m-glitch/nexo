@@ -1005,6 +1005,11 @@ html[data-theme="dark"] .login-logo .brand{color:var(--text);}
               <select id="stockProveedorFiltro" onchange="renderStock()" style="padding:7px 10px;border:1.5px solid var(--border);border-radius:7px;font-size:12px;">
                 <option value="">Todos los proveedores</option>
               </select>
+              <select id="stockTipoFiltro" onchange="renderStock()" title="Filtrar por tipo de producto" style="padding:7px 10px;border:1.5px solid var(--border);border-radius:7px;font-size:12px;">
+                <option value="">Simples y combos</option>
+                <option value="simple">Solo simples</option>
+                <option value="combo">Solo combos</option>
+              </select>
               <select id="stockEstadoFiltro" onchange="renderStock()" style="padding:7px 10px;border:1.5px solid var(--border);border-radius:7px;font-size:12px;">
                 <option value="">Todos los estados</option>
                 <option value="Sin stock">🔴 Sin stock</option>
@@ -12587,8 +12592,11 @@ function renderStock(){
       selProv.value=actual;
     }
   }
+  const tipoFiltro=document.getElementById("stockTipoFiltro")?.value||"";
   const lista = productos.filter(p=>{
     if(provFiltro && p.proveedor!==provFiltro) return false;
+    if(tipoFiltro==="combo" && p.tipo!=="combo") return false;
+    if(tipoFiltro==="simple" && p.tipo==="combo") return false;
     if(!q) return true;
     return p.sku.toLowerCase().includes(q) || (p.nombre||"").toLowerCase().includes(q) || (p.proveedor||"").toLowerCase().includes(q);
   });
@@ -12636,7 +12644,7 @@ function renderStock(){
       <td><span class="badge ${cls}">${estado}</span></td>
     </tr>`;
   });
-  document.getElementById("stockBody").innerHTML = rows.join("") || `<tr><td colspan="14" style="text-align:center;padding:24px;color:var(--text-soft);">${q||estadoFiltro||document.getElementById("stockUbicFiltro")?.value?"Sin resultados para ese filtro.":"Sin productos."}</td></tr>`;
+  document.getElementById("stockBody").innerHTML = rows.join("") || `<tr><td colspan="14" style="text-align:center;padding:24px;color:var(--text-soft);">${q||estadoFiltro||tipoFiltro||document.getElementById("stockUbicFiltro")?.value?"Sin resultados para ese filtro.":"Sin productos."}</td></tr>`;
 }
 async function guardarAjusteFullML(sku){
   if(checkViewer("Ajustar stock Full ML")) return;
@@ -19166,7 +19174,7 @@ async function compatImportar(input){
   }catch(e){ toast("No se pudo leer el Excel: "+(e.message||e),"err",6000); }
 }
 
-const NEXO_VERSION = "v105";
+const NEXO_VERSION = "v106";
 const NEXO_SOPORTE_WA = "5491160123520";
 const NEXO_SOPORTE_MAIL = "gestion.nexo.soft@gmail.com"; // Número de WhatsApp de soporte, solo dígitos con código de país (ej. 5491112345678). Vacío = no se muestra.
 const AYUDA_MANUAL = [
