@@ -3635,6 +3635,7 @@ html[data-theme="dark"] .login-logo .brand{color:var(--text);}
       </label>
       <div id="pfArchivoNombre" style="font-size:12px;color:var(--text-soft);margin-top:8px;"></div>
     </div>
+    <div id="pfUltimo" style="display:none;font-size:13px;margin:-4px 0 14px;padding:10px 12px;border:1.5px solid var(--border);border-radius:10px;"></div>
     <div id="pfPreviewWrap" style="display:none;">
       <div class="stats-grid" id="pfResumen" style="margin-bottom:14px;"></div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;">
@@ -6107,6 +6108,19 @@ async function pfLeerArchivo(file){
     const ws=wb.Sheets[wb.SheetNames[0]];
     const filas=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:""});
     const grupos=pfParsearFilas(filas);
+    pfArmarLineas(grupos);
+    if(!pfLineas.length) throw new Error("El archivo no tiene productos.");
+    pfFiltro=pfLineas.some(l=>l.pedir>0)?"pedir":"todos";
+    pfRender();
+    pfGuardarReporte(grupos, file.name);
+  }catch(e){
+    document.getElementById("pfPreviewWrap").style.display="none";
+    toast("No se pudo leer el archivo: "+e.message,"err",6000);
+  }
+}
+
+// Cruza cada SKU del reporte con depósito y pedidos en camino (igual para el Excel recién subido o uno guardado)
+function pfArmarLineas(grupos){
     pfLineas=grupos.map(g=>{
       const prod=productos.find(p=>(p.sku||"").toUpperCase().trim()===g.sku.toUpperCase());
       const dep=prod?Math.max(0,calcularStockDeposito(prod.sku)):0;
@@ -6121,13 +6135,62 @@ async function pfLeerArchivo(file){
         costo:prod?(Number(prod.costo)||0):0, dep, camino, enviarYa, cubre, sugerido:pedir, pedir, incluir:pedir>0
       });
     }).sort((a,b)=>(b.pedir>0)-(a.pedir>0) || a.urgOrden-b.urgOrden || (a.proveedor||"").localeCompare(b.proveedor||"") || a.sku.localeCompare(b.sku));
-    if(!pfLineas.length) throw new Error("El archivo no tiene productos.");
-    pfFiltro=pfLineas.some(l=>l.pedir>0)?"pedir":"todos";
-    pfRender();
-  }catch(e){
-    document.getElementById("pfPreviewWrap").style.display="none";
-    toast("No se pudo leer el archivo: "+e.message,"err",6000);
+}
+
+// ── Reporte de Planificación guardado (tabla nexo_full_planificacion) ──
+// Cada vez que subís el Excel se guarda una foto: así se ve en la pestaña sin volver a subirlo,
+// y la rutina semanal lo puede leer. Solo registro: no cambia stock ni pedidos.
+let pfUltimoInfo = null; // {cargado_at, archivo, n}
+async function pfGuardarReporte(grupos, archivo){
+  if(sesion && sesion.rol && sesion.rol!=="admin") return;
+  const ahora = new Date().toISOString();
+  const filas = grupos.map(g=>{
+    const f = {cargado_at:ahora, archivo:archivo||"", sku:g.sku, producto:g.nombreML||"", codigos:g.codigos||[],
+      vendidas_30d:Number(g.vend)||0, aptas:Number(g.aptas)||0, pendientes_ingreso:Number(g.pendFull)||0,
+      sugeridas:Number(g.sug)||0, urgencia:g.urg||null, fecha_limite:g.lim||null};
+    if(clienteId) f.cliente_id = clienteId;
+    return f;
+  });
+  try{
+    await sbInsertBulk("nexo_full_planificacion", filas);
+    pfUltimoInfo = {cargado_at:ahora, archivo:archivo||"", n:filas.length};
+    pfMostrarUltimo(true);
+  }catch(e){ toast("El reporte se leyó pero no se pudo guardar: "+e.message,"err",6000); }
+}
+async function pfMostrarUltimo(yaCargado){
+  const el = document.getElementById("pfUltimo"); if(!el) return;
+  if(!yaCargado){
+    try{
+      const r = await sbGet("nexo_full_planificacion","select=cargado_at,archivo&order=cargado_at.desc&limit=1");
+      if(r && r[0]){
+        const n = await sbGet("nexo_full_planificacion","select=sku&cargado_at=eq."+encodeURIComponent(r[0].cargado_at));
+        pfUltimoInfo = {cargado_at:r[0].cargado_at, archivo:r[0].archivo||"", n:(n||[]).length};
+      } else pfUltimoInfo = null;
+    }catch(e){ pfUltimoInfo = null; }
   }
+  if(!pfUltimoInfo){ el.style.display="none"; return; }
+  const t = Date.parse(pfUltimoInfo.cargado_at), dias = Math.floor((Date.now()-t)/86400000);
+  const cuando = new Date(t).toLocaleString("es-AR",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"});
+  const viejo = dias>=7 ? ` <span style="color:var(--orange);font-weight:600;">· tiene ${dias} días, conviene subir uno nuevo</span>` : "";
+  el.innerHTML = `📋 <strong>Último reporte guardado:</strong> ${esc(cuando)} · ${fmtN(pfUltimoInfo.n)} productos${pfUltimoInfo.archivo?` · ${esc(pfUltimoInfo.archivo)}`:""}${viejo}
+    <button class="btn btn-ghost btn-sm" style="margin-left:8px;" onclick="pfVerGuardado()">👁️ Ver</button>`;
+  el.style.display = "block";
+}
+async function pfVerGuardado(){
+  if(!pfUltimoInfo) return;
+  try{
+    const r = await sbGet("nexo_full_planificacion","select=*&cargado_at=eq."+encodeURIComponent(pfUltimoInfo.cargado_at)+"&order=sku");
+    const ordenUrg={"urgente":0,"esta semana":1,"proxima semana":2,"en 2 semanas":3,"sin urgencia":4};
+    const grupos = (r||[]).map(x=>({sku:x.sku, nombreML:x.producto||"", codigos:x.codigos||[], vend:Number(x.vendidas_30d)||0,
+      aptas:Number(x.aptas)||0, pendFull:Number(x.pendientes_ingreso)||0, sug:Number(x.sugeridas)||0, lim:x.fecha_limite||"",
+      urg:x.urgencia||"", urgOrden:(Number(x.sugeridas)>0 ? (ordenUrg[_pfNorm(x.urgencia)]??8) : 9), filas:Math.max(1,(x.codigos||[]).length)}));
+    if(!grupos.length){ toast("El reporte guardado está vacío.","err"); return; }
+    pfArchivo = pfUltimoInfo.archivo || "reporte guardado";
+    document.getElementById("pfArchivoNombre").textContent = "📋 Reporte guardado: "+pfArchivo;
+    pfArmarLineas(grupos);
+    pfFiltro = pfLineas.some(l=>l.pedir>0)?"pedir":"todos";
+    pfRender();
+  }catch(e){ toast("No se pudo abrir el reporte guardado: "+e.message,"err",6000); }
 }
 
 function pfSituacion(l){
@@ -6973,6 +7036,7 @@ function fullTab(tab){
     if(tab==="envios") _abrirImportadorFullMLOrig();
   }
   if(tab==="planif" && !_fmlIniciado.pdfpedido){ _fmlIniciado.pdfpedido = true; _abrirImportadorPedidoFullMLOrig(); }
+  if(tab==="planif") pfMostrarUltimo();
   if(tab==="envios") renderFullEnvios();
   if(tab==="stock") renderFullStock();
   if(tab==="retiros") renderRetiros();
