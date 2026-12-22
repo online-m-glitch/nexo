@@ -3546,6 +3546,37 @@ html[data-theme="dark"] .login-logo .brand{color:var(--text);}
 </div>
 
 <!-- Modal confirmar -->
+<div class="overlay" id="modalEnvioFull">
+  <div class="modal" style="max-width:980px;width:96vw;">
+    <h3>🚚 Armar envío a Full</h3>
+    <p style="font-size:13px;color:var(--text-soft);margin-bottom:12px;">
+      Lo que podés mandar ya desde el depósito, según la planificación. Revisá las cantidades y después:
+      <strong>1)</strong> creá el envío en Mercado Libre (te muestra qué va a mandar y te pide confirmar) o, si ML no lo permite, crealo allá a mano con esta lista;
+      <strong>2)</strong> con el número de envío, registralo en NEXO: las unidades salen del depósito y pasan a Full.
+    </p>
+    <div class="stats-grid" id="efResumen" style="margin-bottom:12px;"></div>
+    <div class="table-wrap" style="max-height:42vh;overflow:auto;margin-bottom:12px;">
+      <table>
+        <thead><tr><th></th><th>SKU</th><th>Producto</th><th title="Lo que pide Full según la planificación">Pide ML</th><th>Depósito</th><th title="Editable, hasta lo que hay en depósito">Mandar</th><th>Código de ML</th></tr></thead>
+        <tbody id="efBody"></tbody>
+      </table>
+    </div>
+    <div id="efEstadoML" style="display:none;font-size:13px;margin-bottom:12px;padding:10px 12px;border:1.5px solid var(--border);border-radius:10px;"></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:6px;">
+      <label style="font-size:12px;">Fecha<br><input type="date" id="efFecha" style="padding:6px 8px;border:1.5px solid var(--border);border-radius:7px;"></label>
+      <label style="font-size:12px;">Número de envío de ML<br><input type="text" id="efNro" placeholder="ej. 61234567" style="width:160px;padding:6px 8px;border:1.5px solid var(--border);border-radius:7px;"></label>
+      <span style="font-size:11px;color:var(--text-soft);max-width:360px;">Si el envío se crea desde acá, el número se completa solo. Si lo creaste en ML a mano, copialo de ahí.</span>
+    </div>
+    <div class="modal-actions" style="flex-wrap:wrap;">
+      <button class="btn btn-ghost" onclick="efCopiarLista()" title="Copia SKU y cantidades para cargarlas en ML a mano">📋 Copiar lista</button>
+      <button class="btn btn-ghost" onclick="efEtiquetas()">🏷️ Etiquetas</button>
+      <button class="btn btn-ghost" onclick="cerrarEnvioFull()">Cerrar</button>
+      <button class="btn btn-ghost admin-only" id="btnEfCrearML" onclick="efPedirCrearML()" title="Crea el envío en tu cuenta de Mercado Libre. Antes te pide confirmar.">🛒 Crear envío en Mercado Libre</button>
+      <button class="btn btn-primary admin-only" id="btnEfRegistrar" onclick="efRegistrar()">✅ Registrar envío en NEXO</button>
+    </div>
+  </div>
+</div>
+
 <div class="overlay" id="modalConfirm">
   <div class="modal modal-sm">
     <h3 id="confirmMsg">¿Confirmar?</h3>
@@ -3657,6 +3688,7 @@ html[data-theme="dark"] .login-logo .brand{color:var(--text);}
     </div>
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="pfEtiquetasEnviarYa()" title="Etiquetas de producto de lo que podés mandar ya desde el depósito">🏷️ Etiquetas de lo que enviás ya</button>
+      <button class="btn btn-ghost admin-only" onclick="abrirEnvioFull()" title="Armá el envío a Full con lo que sale del depósito: crealo en Mercado Libre y registralo en NEXO">🚚 Armar envío a Full</button>
       <button class="btn btn-ghost" onclick="cerrarPlanifFull()">Cerrar</button>
       <button class="btn btn-primary" id="btnPfGenerar" style="display:none;" onclick="pfGenerar()">📝 Crear pedidos en borrador</button>
     </div>
@@ -7079,6 +7111,220 @@ function pfEtiquetasEnviarYa(){
   if(!l.length){ toast("No hay nada para enviar ya desde el depósito.","err"); return; }
   cerrarPlanifFull();
   abrirEtiquetasFull(l);
+}
+
+// ================================================================
+// 🚚 Armar envío a Full (desde Planificación)
+// Toma lo que "Enviar ya" sale del depósito, deja ajustar cantidades y:
+//  1) intenta crear el envío en ML: POST /marketplace/fbm/inbounds {items:[{user_product_id, quantity}]}
+//     → 202 con process_id → GET /marketplace/fbm/inbounds/process/{id} hasta SUCCESS/FAIL.
+//     Con SUCCESS ML da inbound_id y un link para elegir fecha y colecta en su pantalla.
+//     Siempre pide confirmación antes de crear. Si ML no lo permite para la cuenta, avisa y se sigue a mano.
+//  2) registra el envío en NEXO como movimientos "Envío a Full" con "Envío #nro" (igual que el importador del PDF).
+// ================================================================
+let efLineas = [];
+const EF_PROC_KEY = "nexo_envio_full_proceso";
+let _efPoll = false, _efRegistrando = false;
+
+async function abrirEnvioFull(){
+  if(checkViewer("Armar envío a Full")) return;
+  const base = pfLineas.filter(x=>x.enCatalogo && x.enviarYa>0);
+  if(!base.length){ toast("No hay nada para enviar ya desde el depósito.","err"); return; }
+  efLineas = base.map(l=>({sku:l.sku, nombre:l.nombre||l.nombreML||"", sug:l.sug, dep:l.dep, cant:l.enviarYa, incluir:true,
+    codigos:(l.codigos||[]).map(c=>({up:c.up||"", inv:c.cod||"", sug:Number(c.sug)||0})), ups:[], sinCodigo:false}));
+  cerrarPlanifFull();
+  document.getElementById("efFecha").value = nxFechaAR(0);
+  document.getElementById("efNro").value = "";
+  document.getElementById("efEstadoML").style.display = "none";
+  document.getElementById("modalEnvioFull").classList.add("show");
+  efRender();
+  efResolverCodigos();
+  const p = efProcesoPendiente();
+  if(p) efSeguirProceso(p);
+}
+function cerrarEnvioFull(){ document.getElementById("modalEnvioFull").classList.remove("show"); }
+
+// Código de producto de ML (user_product_id) de cada SKU: viene del botón de ML o se busca por el código de inventario del Excel
+async function efResolverCodigos(){
+  let porSku = {};
+  if(efLineas.some(l=>!l.codigos.length || l.codigos.some(c=>!c.up))){
+    try{ porSku = await pfUserProductsPorSku(); }catch(e){ porSku = {}; }
+  }
+  const porInv = {};
+  Object.values(porSku).flat().forEach(u=>{ if(u.inv) porInv[u.inv] = u.up; });
+  efLineas.forEach(l=>{
+    l.codigos.forEach(c=>{ if(!c.up && c.inv && porInv[c.inv]) c.up = porInv[c.inv]; });
+    if(!l.codigos.some(c=>c.up)){
+      const ups = porSku[l.sku.toUpperCase()] || [];
+      l.codigos = ups.map(u=>({up:u.up, inv:u.inv, sug:0}));
+    }
+    l.sinCodigo = !l.codigos.some(c=>c.up);
+  });
+  efRender();
+}
+// Reparte la cantidad entre los códigos de ML del SKU (primero según lo que pide ML de cada uno)
+function efItemsML(l){
+  const cods = l.codigos.filter(c=>c.up);
+  if(!cods.length || l.cant<=0) return [];
+  let resto = l.cant; const out = {};
+  cods.filter(c=>c.sug>0).forEach(c=>{ const q = Math.min(c.sug, resto); if(q>0){ out[c.up]=(out[c.up]||0)+q; resto-=q; } });
+  if(resto>0) out[cods[0].up] = (out[cods[0].up]||0) + resto;
+  return Object.entries(out).map(([up,q])=>({user_product_id:up, quantity:q}));
+}
+function efSel(){ return efLineas.filter(l=>l.incluir && l.cant>0); }
+function efRender(){
+  const sel = efSel(), u = sel.reduce((a,l)=>a+l.cant,0), sinCod = sel.filter(l=>l.sinCodigo).length;
+  document.getElementById("efResumen").innerHTML = `
+    <div class="stat-card"><div class="label">Productos</div><div class="value">${sel.length}</div><div class="sub">marcados</div></div>
+    <div class="stat-card"><div class="label">Unidades</div><div class="value" style="color:var(--green);">${fmtN(u)}</div><div class="sub">salen del depósito</div></div>
+    <div class="stat-card"><div class="label">Sin código de ML</div><div class="value" style="color:${sinCod?'var(--orange)':'inherit'};">${sinCod}</div><div class="sub">${sinCod?"no van en el envío de ML":"todo listo"}</div></div>`;
+  document.getElementById("efBody").innerHTML = efLineas.map((l,i)=>`
+    <tr style="${!l.incluir?'opacity:.55;':''}">
+      <td><input type="checkbox" ${l.incluir?'checked':''} onchange="efLineas[${i}].incluir=this.checked;efRender()"></td>
+      <td><span class="sku-tag">${esc(l.sku)}</span></td>
+      <td style="max-width:220px;font-size:12px;">${esc(l.nombre)}</td>
+      <td class="num">${fmtN(l.sug)}</td>
+      <td class="num">${fmtN(l.dep)}</td>
+      <td class="num"><input type="number" min="0" max="${l.dep}" value="${l.cant}" style="width:64px;padding:3px 5px;border:1.5px solid var(--border);border-radius:5px;font-size:12px;text-align:right;" onchange="efCantidad(${i},this.value)"></td>
+      <td style="font-size:11px;">${l.sinCodigo?`<span style="color:var(--orange);">No encontrado</span>`:esc(l.codigos.filter(c=>c.up).map(c=>c.inv||c.up).join(", "))||`<span style="color:var(--text-soft);">buscando…</span>`}</td>
+    </tr>`).join("");
+}
+function efCantidad(i,v){ const l = efLineas[i]; l.cant = Math.max(0, Math.min(l.dep, parseInt(v)||0)); l.incluir = l.cant>0; efRender(); }
+
+function efCopiarLista(){
+  const sel = efSel(); if(!sel.length){ toast("No hay nada marcado.","err"); return; }
+  const txt = sel.map(l=>`${l.sku}\t${l.cant}\t${l.nombre}`).join("\n");
+  navigator.clipboard.writeText(txt).then(()=>toast("Lista copiada ✅","ok")).catch(()=>toast("No se pudo copiar.","err"));
+}
+function efEtiquetas(){
+  const sel = efSel(); if(!sel.length){ toast("No hay nada marcado.","err"); return; }
+  cerrarEnvioFull();
+  abrirEtiquetasFull(sel.map(l=>({sku:l.sku, nombre:l.nombre, cantidad:l.cant})));
+}
+
+// ── Crear en Mercado Libre (con confirmación) ──
+function efEstado(html, color){
+  const el = document.getElementById("efEstadoML");
+  el.style.display = "block"; el.style.borderColor = color || "var(--border)"; el.innerHTML = html;
+}
+function efProcesoPendiente(){
+  try{ const p = JSON.parse(localStorage.getItem(EF_PROC_KEY)||"null"); if(p && p.process_id && Date.now()-p.at < 30*60000) return p; }catch(e){}
+  localStorage.removeItem(EF_PROC_KEY); return null;
+}
+function efPedirCrearML(){
+  if(checkViewer("Crear envío en Mercado Libre")) return;
+  if(_efPoll || efProcesoPendiente()){ toast("Ya hay un envío creándose en Mercado Libre. Esperá el resultado.","err",5000); return; }
+  const sel = efSel().filter(l=>!l.sinCodigo);
+  const items = sel.flatMap(efItemsML);
+  if(!items.length){ toast("No hay productos con código de ML para mandar.","err"); return; }
+  const u = items.reduce((a,x)=>a+x.quantity,0), fuera = efSel().filter(l=>l.sinCodigo);
+  confirmCb = ()=>efCrearML(items, sel);
+  document.getElementById("confirmMsg").innerHTML = `¿Crear en Mercado Libre un envío a Full con <strong>${sel.length} producto${sel.length===1?"":"s"}</strong> y <strong>${fmtN(u)} unidades</strong>?
+    <div style="font-size:12px;font-weight:400;text-align:left;max-height:180px;overflow:auto;margin-top:8px;">${sel.map(l=>`${esc(l.sku)} × ${l.cant}`).join("<br>")}</div>
+    ${fuera.length?`<div style="font-size:12px;font-weight:400;color:var(--orange);margin-top:6px;">No van (sin código de ML): ${fuera.map(l=>esc(l.sku)).join(", ")}</div>`:""}
+    <div style="font-size:12px;font-weight:400;color:var(--text-soft);margin-top:8px;">Se crea en tu cuenta de ML. Después ML te pide elegir fecha y colecta en su pantalla. El stock de NEXO no cambia hasta que registres el envío.</div>`;
+  document.getElementById("confirmBtn").textContent = "🛒 Crear en ML";
+  document.getElementById("modalConfirm").classList.add("show");
+}
+function efMotivoML(r){
+  const d = (r && r.data) || {}, txt = JSON.stringify(d);
+  if(r.status===403 || /INVALID_SELLER|site_mismatch|unauthorized_user/i.test(txt))
+    return "Mercado Libre no deja crear envíos a Full por la API para esta cuenta (por ahora lo habilita solo para algunos vendedores).";
+  if(r.status===404 || r.status===405) return "Mercado Libre no tiene esta función disponible para la cuenta.";
+  if(r.status===413) return "El envío tiene demasiados productos para crearlo de una vez.";
+  return _mlError(r);
+}
+async function efCrearML(items, sel){
+  const btn = document.getElementById("btnEfCrearML"); btn.disabled = true;
+  efEstado("⏳ Creando el envío en Mercado Libre…");
+  const r = await mlReq("POST", "/marketplace/fbm/inbounds", {items});
+  const pid = r.ok && r.data && (r.data.process_id || r.data.id);
+  if(!pid){
+    btn.disabled = false;
+    efEstado(`⚠️ No se pudo crear en Mercado Libre: ${esc(efMotivoML(r))}<br>
+      <span style="font-size:12px;">Crealo en ML a mano con esta lista (📋 Copiar lista), pegá acá el número de envío y tocá <strong>Registrar envío en NEXO</strong>.</span>`, "var(--orange)");
+    return;
+  }
+  const p = {process_id:String(pid), at:Date.now(), unidades:items.reduce((a,x)=>a+x.quantity,0), skus:sel.map(l=>l.sku)};
+  localStorage.setItem(EF_PROC_KEY, JSON.stringify(p));
+  await efSeguirProceso(p);
+}
+async function efSeguirProceso(p){
+  if(_efPoll) return; _efPoll = true;
+  const btn = document.getElementById("btnEfCrearML"); btn.disabled = true;
+  try{
+    for(let i=0; i<40; i++){
+      efEstado(`⏳ Mercado Libre está armando el envío (${fmtN(p.unidades)} u.). Suele tardar menos de un minuto…`);
+      await new Promise(ok=>setTimeout(ok, 6000));
+      const r = await mlGet("/marketplace/fbm/inbounds/process/"+encodeURIComponent(p.process_id));
+      if(!r.ok){ if(r.status>=500 || r.status===0) continue; localStorage.removeItem(EF_PROC_KEY); efEstado("⚠️ No pude ver el resultado en Mercado Libre: "+esc(efMotivoML(r)), "var(--orange)"); return; }
+      const d = r.data || {}, st = String(d.status||"").toUpperCase();
+      if(st==="SUCCESS"){
+        localStorage.removeItem(EF_PROC_KEY);
+        const id = String(d.inbound_id || ""), link = (d.links && d.links.self) || "";
+        if(id) document.getElementById("efNro").value = id;
+        // Lo que no fue a ML (sin código) queda desmarcado, así NEXO registra lo mismo que ML
+        efLineas.forEach(l=>{ if(l.sinCodigo) l.incluir = false; }); efRender();
+        let seguro = "";
+        try{ const h = new URL(link).hostname; if(/(^|\.)mercadolibre\.com(\.ar)?$/i.test(h) && link.startsWith("https://")) seguro = link; }catch(e){}
+        efEstado(`✅ Envío ${id?"#"+esc(id)+" ":""}creado en Mercado Libre.
+          ${seguro?`<br><a href="${esc(seguro)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" style="margin-top:6px;">Elegir fecha y colecta en ML</a>`:"<br>Entrá a Full en ML para elegir fecha y colecta."}
+          <br><span style="font-size:12px;">Cuando quieras, tocá <strong>Registrar envío en NEXO</strong> para descontarlo del depósito.</span>`, "var(--green)");
+        return;
+      }
+      if(st==="FAIL" || st==="FAILED" || st==="ERROR"){
+        localStorage.removeItem(EF_PROC_KEY);
+        const malos = (d.invalid_items||[]).map(x=>x.user_product_id||x.id||"").filter(Boolean);
+        const errs = (d.errors||[]).map(x=>x.message||x.code||"").filter(Boolean);
+        efEstado(`⚠️ Mercado Libre no pudo crear el envío${d.error?": "+esc(d.error.message||d.error.code||d.error):""}.
+          ${errs.length?"<br>"+errs.map(esc).join("<br>"):""}${malos.length?`<br>Productos rechazados: ${malos.length}.`:""}
+          <br><span style="font-size:12px;">Podés crearlo en ML a mano con esta lista y registrarlo acá con el número.</span>`, "var(--orange)");
+        return;
+      }
+    }
+    efEstado("⏳ Mercado Libre todavía no terminó. Cerrá y volvé a abrir <strong>Armar envío a Full</strong> en un rato: NEXO sigue esperando ese mismo envío y no crea otro.");
+  } finally { _efPoll = false; btn.disabled = !!efProcesoPendiente(); }
+}
+
+// ── Registrar en NEXO: movimientos "Envío a Full" (mismo formato que el importador del PDF) ──
+async function efRegistrar(){
+  if(checkViewer("Registrar envío a Full")) return;
+  if(_efRegistrando) return;
+  const fecha = document.getElementById("efFecha").value, nro = document.getElementById("efNro").value.trim();
+  const sel = efSel();
+  if(!fecha){ toast("Ingresá la fecha del envío.","err"); return; }
+  if(!nro){ toast("Ingresá el número de envío de ML, así NEXO lo sigue hasta que Full lo reciba.","err",5000); return; }
+  if(!sel.length){ toast("No hay nada marcado.","err"); return; }
+  const u = sel.reduce((a,l)=>a+l.cant,0);
+  const ya = movimientos.filter(m=>m.tipo==="Envío a Full" && String(m.obs||"").includes("Envío #"+nro));
+  confirmCb = ()=>efRegistrarConfirmado(fecha, nro, sel);
+  document.getElementById("confirmMsg").innerHTML = (ya.length?`⚠️ El envío <strong>#${esc(nro)}</strong> ya está cargado (${ya.length} producto${ya.length===1?"":"s"}). Si lo registrás otra vez se duplica.<br>`:"")+
+    `¿Registrar en NEXO el envío <strong>#${esc(nro)}</strong> con ${sel.length} producto${sel.length===1?"":"s"} y <strong>${fmtN(u)} unidades</strong>?<br><span style="font-size:12px;font-weight:400;color:var(--text-soft);">Salen del depósito y pasan a Full ML.</span>`;
+  document.getElementById("confirmBtn").textContent = ya.length ? "Registrar igual" : "✅ Registrar";
+  document.getElementById("modalConfirm").classList.add("show");
+}
+async function efRegistrarConfirmado(fecha, nro, sel){
+  _efRegistrando = true; mostrarCargando(true);
+  let ok = 0, warn = 0, uOk = 0;
+  try{
+    for(const l of sel){
+      const prod = productos.find(p=>p.sku.toUpperCase()===l.sku.toUpperCase());
+      const mov = {fecha, tipo:"Envío a Full", sku:l.sku, producto:prod?prod.nombre:l.nombre, cantidad:l.cant,
+        costo:prod?prod.costo:0, precio:prod?prod.precio:0, obs:"Envío a Full ML · Envío #"+nro, origen:""};
+      try{
+        const saved = await sbGuardar("movimiento", mov);
+        movimientos.unshift(Object.assign({}, mov, saved||{}));
+        const k = l.sku.toUpperCase();
+        stockML[k] = (stockML[k]||0) + l.cant;
+        await sbGuardar("stockml", {sku:k, cantidad:stockML[k]}).catch(()=>{});
+        ok++; uOk += l.cant;
+      }catch(e){ warn++; }
+    }
+  } finally { _efRegistrando = false; mostrarCargando(false); }
+  cerrarEnvioFull();
+  renderMovimientos(); renderStock(); renderAlertas(); renderPanel();
+  if(typeof renderFullEnvios==="function") renderFullEnvios();
+  toast(`Envío #${nro} registrado: ${ok} producto${ok!==1?"s":""} · ${fmtN(uOk)} u.${warn?" · "+warn+" con error":""} ✅`,"ok",6000);
 }
 
 // Cargar directo el Reporte de Planificación de Full: usa el "Código ML" de cada fila
@@ -14408,6 +14654,7 @@ function cerrarConfirm(){
   document.getElementById("modalConfirm").classList.remove("show");
   confirmCb=null;
   document.getElementById("confirmCancelBtn").textContent="Cancelar";
+  document.getElementById("confirmBtn").textContent="Confirmar";
 }
 document.getElementById("confirmBtn").onclick=()=>{ if(confirmCb){confirmCb();cerrarConfirm(); document.getElementById("confirmBtn").style.background="";} };
 document.getElementById("modalConfirm").addEventListener("click",e=>{ if(e.target===e.currentTarget) cerrarConfirm(); });
