@@ -6148,6 +6148,7 @@ let pfUltimoInfo = null; // {cargado_at, archivo, n}
 // Arma los mismos datos que el Excel, los cruza con depósito y pedidos y los guarda como un reporte más.
 // Si ML no responde, avisa y no guarda nada: el Excel sigue funcionando igual.
 const PF_ML_ARCHIVO = "Mercado Libre (API)";
+let pfItemsSalteados = 0;
 const PF_ML_URG = {URGENT:"Urgente", THIS_WEEK:"Esta semana", NEXT_WEEK:"Próxima semana", IN_TWO_WEEKS:"En 2 semanas", NO_URGENCY:"Sin urgencia", EXCEDENT:"Sin urgencia", NOT_REPLENISHMENT_NEEDED:"Sin urgencia"};
 async function pfUserProductsPorSku(){
   const pubs = await sbGet("nexo_ml_publicaciones", "select=sku,ml_item_id,variacion_id,logistic_type").catch(()=>[]);
@@ -6155,12 +6156,22 @@ async function pfUserProductsPorSku(){
   (pubs||[]).filter(p=>p.sku && p.logistic_type==="fulfillment").forEach(p=>{
     const k = p.sku.toUpperCase(); (porSku[k]=porSku[k]||[]).push({item:p.ml_item_id, variacion:p.variacion_id||null, sku:p.sku}); ids.add(p.ml_item_id);
   });
-  const items = {}, todos = [...ids];
+  const items = {}, todos = [...ids], attrs = "id,title,user_product_id,inventory_id,variations,shipping";
+  let ultimoError = null;
   for(let i=0;i<todos.length;i+=20){
-    const r = await mlGet("/items?ids="+todos.slice(i,i+20).join(",")+"&attributes=id,title,user_product_id,inventory_id,variations,shipping");
-    if(!r.ok) throw new Error(_mlError(r));
-    (Array.isArray(r.data)?r.data:[]).forEach(x=>{ if(x.code===200 && x.body) items[x.body.id]=x.body; });
+    const grupo = todos.slice(i,i+20);
+    const r = await mlGet("/items?ids="+grupo.join(",")+"&attributes="+attrs);
+    if(r.ok){ (Array.isArray(r.data)?r.data:[]).forEach(x=>{ if(x.code===200 && x.body) items[x.body.id]=x.body; }); continue; }
+    if(r.status===401) throw new Error(_mlError(r));
+    // Si ML rechaza el grupo entero (p. ej. 410 por una publicación que ya no existe), pide una por una y saltea las que fallan
+    ultimoError = r;
+    await _pool(grupo, 4, async id=>{
+      const r1 = await mlGet("/items/"+encodeURIComponent(id)+"?attributes="+attrs);
+      if(r1.ok && r1.data && r1.data.id) items[r1.data.id] = r1.data; else ultimoError = r1;
+    });
   }
+  if(!Object.keys(items).length && ultimoError) throw new Error(_mlError(ultimoError));
+  pfItemsSalteados = todos.filter(id=>!items[id]).length;
   const res = {};
   Object.entries(porSku).forEach(([k, lista])=>{
     const vistos = new Set(), ups = [];
@@ -6229,7 +6240,8 @@ async function pfTraerDeML(){
     pfRender();
     await pfGuardarReporte(lista2, PF_ML_ARCHIVO);
     const fallas = lista.length - ok.length;
-    toast(`Reposición traída de ML: ${lista2.length} producto(s)`+(fallas?` · ${fallas} sin respuesta de ML`:"")+" ✅", "ok", 6000);
+    const salteadas = pfItemsSalteados ? ` · ${pfItemsSalteados} publicación(es) que ML no devolvió` : "";
+    toast(`Reposición traída de ML: ${lista2.length} producto(s)`+(fallas?` · ${fallas} sin respuesta de ML`:"")+salteadas+" ✅", "ok", 7000);
   }catch(e){ toast("No se pudo traer la reposición de ML: "+e.message, "err", 8000); }
   btn.disabled = false; btn.textContent = txt;
 }
