@@ -7226,6 +7226,17 @@ function efPedirCrearML(){
   document.getElementById("confirmBtn").textContent = "🛒 Crear en ML";
   document.getElementById("modalConfirm").classList.add("show");
 }
+// Texto tal cual lo devuelve ML (mensaje, código y causas), para ver el motivo exacto
+function efTextoML(r){
+  const d = (r && r.data) || {}, partes = [];
+  const add = v=>{ v = String(v==null?"":v).trim(); if(v && !partes.includes(v)) partes.push(v); };
+  if(typeof d==="string") add(d);
+  add(d.message); add(typeof d.error==="string" ? d.error : (d.error && (d.error.message||d.error.code)));
+  (Array.isArray(d.cause)?d.cause:[]).concat(Array.isArray(d.errors)?d.errors:[]).forEach(c=>{ add(typeof c==="string"?c:[c.code,c.message].filter(Boolean).join(": ")); });
+  if(!partes.length){ try{ const j = JSON.stringify(d); if(j && j!=="{}") add(j); }catch(e){} }
+  const t = partes.join(" · ");
+  return (r && r.status ? "HTTP "+r.status+(t?" · ":"") : "") + (t.length>400 ? t.slice(0,400)+"…" : t);
+}
 function efMotivoML(r){
   const d = (r && r.data) || {}, txt = JSON.stringify(d);
   if(r.status===403 || /INVALID_SELLER|site_mismatch|unauthorized_user/i.test(txt))
@@ -7242,6 +7253,7 @@ async function efCrearML(items, sel){
   if(!pid){
     btn.disabled = false;
     efEstado(`⚠️ No se pudo crear en Mercado Libre: ${esc(efMotivoML(r))}<br>
+      <span style="font-size:12px;">Respuesta de Mercado Libre: <code style="white-space:pre-wrap;word-break:break-word;">${esc(efTextoML(r)||"sin texto")}</code></span><br>
       <span style="font-size:12px;">Crealo en ML a mano con esta lista (📋 Copiar lista), pegá acá el número de envío y tocá <strong>Registrar envío en NEXO</strong>.</span>`, "var(--orange)");
     return;
   }
@@ -7257,7 +7269,7 @@ async function efSeguirProceso(p){
       efEstado(`⏳ Mercado Libre está armando el envío (${fmtN(p.unidades)} u.). Suele tardar menos de un minuto…`);
       await new Promise(ok=>setTimeout(ok, 6000));
       const r = await mlGet("/marketplace/fbm/inbounds/process/"+encodeURIComponent(p.process_id));
-      if(!r.ok){ if(r.status>=500 || r.status===0) continue; localStorage.removeItem(EF_PROC_KEY); efEstado("⚠️ No pude ver el resultado en Mercado Libre: "+esc(efMotivoML(r)), "var(--orange)"); return; }
+      if(!r.ok){ if(r.status>=500 || r.status===0) continue; localStorage.removeItem(EF_PROC_KEY); efEstado("⚠️ No pude ver el resultado en Mercado Libre: "+esc(efMotivoML(r))+`<br><span style="font-size:12px;">Respuesta de Mercado Libre: <code style="white-space:pre-wrap;word-break:break-word;">${esc(efTextoML(r)||"sin texto")}</code></span>`, "var(--orange)"); return; }
       const d = r.data || {}, st = String(d.status||"").toUpperCase();
       if(st==="SUCCESS"){
         localStorage.removeItem(EF_PROC_KEY);
