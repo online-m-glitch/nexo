@@ -2948,6 +2948,7 @@ html[data-theme="dark"] .login-logo .brand{color:var(--text);}
       <div class="page-header">
         <div><h2>Pedidos a Proveedores</h2><div class="sub">Órdenes de compra a proveedores</div></div>
         <div style="display:flex;gap:8px;">
+          <button class="btn btn-ghost admin-only" id="btnPPUnificar" style="display:none;" onclick="ppUnificarBorradores()" title="Junta los borradores de cada proveedor en uno solo y ajusta las cantidades a lo que falta según el último reporte de Planificación de Full">🔀 Unificar borradores</button>
           <button class="btn btn-primary admin-only" onclick="generarPedidoReposicion()">📋 Generar pedido de reposición</button>
         </div>
       </div>
@@ -18764,6 +18765,8 @@ function renderPedidosProv(){
   const borradores = pedidosProv.filter(p=>p.estado==="borrador").length;
   const aprobados  = pedidosProv.filter(p=>p.estado==="aprobado").length;
   const enviados   = pedidosProv.filter(p=>p.estado==="enviado").length;
+  const btnUnif = document.getElementById("btnPPUnificar");
+  if(btnUnif) btnUnif.style.display = borradores>2 ? "" : "none";
   const statsEl = document.getElementById("ppStats");
   if(statsEl) statsEl.innerHTML =
     `<div class="stat-card"><div class="label">Borradores</div><div class="value orange">${borradores}</div></div>
@@ -19243,6 +19246,109 @@ async function eliminarPedidoProv(id){
   document.getElementById("confirmBtn").textContent = "🗑️ Eliminar";
   document.getElementById("confirmBtn").style.background = "var(--red)";
   document.getElementById("confirmMsg").innerHTML = "¿Eliminar este pedido permanentemente? Esta acción no se puede deshacer.";
+  document.getElementById("modalConfirm").classList.add("show");
+}
+
+// ── Unificar borradores (aparece con más de 2 borradores) ──
+// Junta los borradores de cada proveedor en uno solo (el más nuevo) y ajusta cada SKU al último reporte de Planificación de Full.
+// - Si el SKU está en un borrador creado desde ese reporte (o después), ya tiene en cuenta el reporte y lo que cambiaste a mano: se suman.
+// - Si solo está en borradores más viejos, baja a lo que falta: sugeridas − lo que sale del depósito − lo ya aprobado/enviado.
+// Los SKUs que no están en el reporte quedan como estaban. Los demás borradores pasan a "cancelado" (no se borran).
+function ppProvClave(n){ return (n||"").toUpperCase().replace(/[^A-Z0-9]/g,""); }
+async function ppUnificarBorradores(){
+  if(checkViewer("Unificar borradores")) return;
+  const borr = pedidosProv.filter(p=>p.estado==="borrador");
+  if(borr.length<2){ toast("No hay borradores para unificar.","err"); return; }
+  // Último reporte de Planificación guardado
+  let rep=[], repFecha=null;
+  try{
+    const r = await sbGet("nexo_full_planificacion","select=cargado_at&order=cargado_at.desc&limit=1");
+    if(r && r.length){
+      repFecha = r[0].cargado_at;
+      rep = await sbGet("nexo_full_planificacion","select=sku,sugeridas&cargado_at=eq."+encodeURIComponent(repFecha)) || [];
+    }
+  }catch(e){ rep=[]; repFecha=null; }
+  const sugPorSku = {};
+  rep.forEach(f=>{ const k=(f.sku||"").toUpperCase().trim(); if(k) sugPorSku[k]=(sugPorSku[k]||0)+(Number(f.sugeridas)||0); });
+  // Lo pedido y no borrador (aprobado/enviado) cuenta como ya pedido
+  const yaPedido = sku=>{ const k=sku.toUpperCase().trim(); let t=0;
+    for(const pp of pedidosProv){ if(!["aprobado","enviado"].includes(pp.estado)) continue;
+      for(const l of (pp.lineas||[])) if((l.sku||"").toUpperCase().trim()===k) t+=Number(l.cantidad)||0; }
+    return t; };
+  // Agrupar por proveedor (D.G. BELGRANO y DG BELGRANO son el mismo)
+  const grupos = {};
+  borr.forEach(p=>{ const k=ppProvClave(p.proveedor); (grupos[k]=grupos[k]||[]).push(p); });
+  const planes = [];
+  for(const ps of Object.values(grupos)){
+    ps.sort((a,b)=>(b.id||0)-(a.id||0));
+    const keep = ps[0];
+    const nombreDB = proveedoresDB.find(x=>ppProvClave(x.nombre)===ppProvClave(keep.proveedor));
+    const nombre = nombreDB ? nombreDB.nombre : keep.proveedor;
+    const porSku = {};
+    ps.forEach(p=>(p.lineas||[]).forEach(l=>{
+      const k=(l.sku||"").toUpperCase().trim(); if(!k) return;
+      const x = porSku[k] || (porSku[k]={sku:l.sku, nombre:l.nombre, costo:Number(l.costo)||0, antes:0, viejos:0, nuevos:0});
+      const q = Number(l.cantidad)||0;
+      x.antes += q;
+      const esNuevo = repFecha && p.created_at && Date.parse(p.created_at) >= Date.parse(repFecha)-60000;
+      if(esNuevo) x.nuevos += q; else x.viejos += q;
+      if(Number(l.costo)) x.costo = Number(l.costo);
+    }));
+    const lineas = Object.entries(porSku).map(([k,x])=>{
+      let despues = x.antes, motivo = "no está en el reporte";
+      if(repFecha && sugPorSku[k]!==undefined){
+        const prod = productos.find(p=>(p.sku||"").toUpperCase().trim()===k);
+        const dep = prod ? Math.max(0, calcularStockDeposito(prod.sku)) : 0;
+        const sug = sugPorSku[k];
+        const falta = Math.max(0, sug - Math.min(sug,dep) - yaPedido(x.sku));
+        if(x.nuevos>0){ despues = x.antes; motivo = `ya armado con el último reporte · Full pide ${sug}, depósito ${dep}`; }
+        else { despues = Math.min(x.antes, falta); motivo = `Full pide ${sug}, depósito ${dep}`; }
+      }
+      return Object.assign(x,{despues, motivo});
+    });
+    const cambia = ps.length>1 || nombre!==keep.proveedor || lineas.some(l=>l.despues!==l.antes);
+    if(cambia) planes.push({keep, otros:ps.slice(1), nombre, lineas, ps});
+  }
+  if(!planes.length){ toast("Los borradores ya están unificados y ajustados al último reporte.","ok"); return; }
+  const dias = repFecha ? Math.floor((Date.now()-Date.parse(repFecha))/86400000) : null;
+  const aviso = !repFecha ? `<div style="color:var(--orange);margin-bottom:8px;">No hay reporte de Planificación guardado: solo se juntan, sin ajustar cantidades.</div>`
+    : (dias>=7 ? `<div style="color:var(--orange);margin-bottom:8px;">El último reporte tiene ${dias} días. Conviene traer uno nuevo antes.</div>` : "");
+  const html = planes.map(pl=>{
+    const tot = pl.lineas.reduce((a,l)=>a+l.despues*l.costo,0);
+    const ids = pl.ps.map(p=>"#"+p.id).join(" + ");
+    return `<div style="margin-bottom:10px;"><strong>${esc(pl.nombre)}</strong> <span style="color:var(--text-soft);font-size:12px;">(${ids} → queda #${pl.keep.id})</span>
+      <div style="font-size:12px;">${pl.lineas.map(l=>`${esc(l.sku)}: ${l.antes} → <strong>${l.despues}</strong>${l.despues===0?" (sale)":""} <span style="color:var(--text-soft);">· ${esc(l.motivo)}</span>`).join("<br>")}</div>
+      <div style="font-size:12px;">Total: $${fmt(tot)}${pl.lineas.every(l=>l.despues===0)?" · se cancela, no falta nada":""}</div></div>`;
+  }).join("");
+  confirmCb = async()=>{
+    mostrarCargando(true);
+    let err=0;
+    for(const pl of planes){
+      const lineas = pl.lineas.filter(l=>l.despues>0).map(l=>({sku:l.sku,nombre:l.nombre,cantidad:l.despues,costo:l.costo}));
+      const total = lineas.reduce((a,l)=>a+l.cantidad*l.costo,0);
+      const espera = pl.ps.some(p=>/EN ESPERA/i.test(p.obs||"")) ? "EN ESPERA · " : "";
+      const obs = espera+(pl.ps.length>1?`Unificado (${pl.ps.map(p=>"#"+p.id).join(" + ")})`:"Ajustado")+(repFecha?` según Planificación Full del ${fFecha(repFecha.slice(0,10))}`:"")+" — revisar y aprobar";
+      try{
+        if(lineas.length){
+          await sbUpdate("pedidos_prov","id=eq."+pl.keep.id,{proveedor:pl.nombre, lineas:JSON.stringify(lineas), total, obs});
+          Object.assign(pl.keep,{proveedor:pl.nombre, lineas, total, obs});
+        }
+        const cancelar = lineas.length ? pl.otros : pl.ps;
+        for(const p of cancelar){
+          const o = (p.obs||"")+(lineas.length?` · Unificado en #${pl.keep.id}`:" · Cancelado: el último reporte de Full no pide nada");
+          await sbUpdate("pedidos_prov","id=eq."+p.id,{estado:"cancelado", obs:o});
+          p.estado="cancelado"; p.obs=o;
+        }
+      }catch(e){ err++; console.error(e); }
+    }
+    mostrarCargando(false);
+    renderPedidosProv();
+    if(typeof renderStock==="function") renderStock();
+    toast(err?`Hubo ${err} error(es) al unificar. Recargá y revisá Pedidos a Prov.`:"Borradores unificados ✅", err?"err":"ok", 6000);
+  };
+  document.getElementById("confirmBtn").textContent = "Unificar";
+  document.getElementById("confirmBtn").style.background = "var(--ml-blue)";
+  document.getElementById("confirmMsg").innerHTML = `<div style="text-align:left;max-height:55vh;overflow:auto;">${aviso}<div style="margin-bottom:8px;">Así quedarían los borradores. Los que se juntan pasan a cancelado. No se manda nada a los proveedores.</div>${html}</div>`;
   document.getElementById("modalConfirm").classList.add("show");
 }
 
