@@ -3634,6 +3634,8 @@ html[data-theme="dark"] .login-logo .brand{color:var(--text);}
         <input type="file" id="pfFile" accept=".xlsx,.xls,.csv" style="display:none;" onchange="pfCargar(this)">
       </label>
       <div id="pfArchivoNombre" style="font-size:12px;color:var(--text-soft);margin-top:8px;"></div>
+      <div style="font-size:12px;color:var(--text-soft);margin:10px 0 6px;">o, sin Excel:</div>
+      <button class="btn btn-ghost admin-only" id="btnPfTraerML" onclick="pfTraerDeML()" title="Pide a MercadoLibre la reposición sugerida de cada producto en Full, con la misma conexión que el stock de Full">🔄 Traer reposición de Mercado Libre</button>
     </div>
     <div id="pfUltimo" style="display:none;font-size:13px;margin:-4px 0 14px;padding:10px 12px;border:1.5px solid var(--border);border-radius:10px;"></div>
     <div id="pfPreviewWrap" style="display:none;">
@@ -6141,6 +6143,97 @@ function pfArmarLineas(grupos){
 // Cada vez que subís el Excel se guarda una foto: así se ve en la pestaña sin volver a subirlo,
 // y la rutina semanal lo puede leer. Solo registro: no cambia stock ni pedidos.
 let pfUltimoInfo = null; // {cargado_at, archivo, n}
+// ── Reposición traída directo de MercadoLibre (sin Excel) ──
+// GET /marketplace/fbm/user-products/{user_product_id}/replenishment?country=AR, uno por producto de Full.
+// Arma los mismos datos que el Excel, los cruza con depósito y pedidos y los guarda como un reporte más.
+// Si ML no responde, avisa y no guarda nada: el Excel sigue funcionando igual.
+const PF_ML_ARCHIVO = "Mercado Libre (API)";
+const PF_ML_URG = {URGENT:"Urgente", THIS_WEEK:"Esta semana", NEXT_WEEK:"Próxima semana", IN_TWO_WEEKS:"En 2 semanas", NO_URGENCY:"Sin urgencia", EXCEDENT:"Sin urgencia", NOT_REPLENISHMENT_NEEDED:"Sin urgencia"};
+async function pfUserProductsPorSku(){
+  const pubs = await sbGet("nexo_ml_publicaciones", "select=sku,ml_item_id,variacion_id,logistic_type").catch(()=>[]);
+  const porSku = {}, ids = new Set();
+  (pubs||[]).filter(p=>p.sku && p.logistic_type==="fulfillment").forEach(p=>{
+    const k = p.sku.toUpperCase(); (porSku[k]=porSku[k]||[]).push({item:p.ml_item_id, variacion:p.variacion_id||null, sku:p.sku}); ids.add(p.ml_item_id);
+  });
+  const items = {}, todos = [...ids];
+  for(let i=0;i<todos.length;i+=20){
+    const r = await mlGet("/items?ids="+todos.slice(i,i+20).join(",")+"&attributes=id,title,user_product_id,inventory_id,variations,shipping");
+    if(!r.ok) throw new Error(_mlError(r));
+    (Array.isArray(r.data)?r.data:[]).forEach(x=>{ if(x.code===200 && x.body) items[x.body.id]=x.body; });
+  }
+  const res = {};
+  Object.entries(porSku).forEach(([k, lista])=>{
+    const vistos = new Set(), ups = [];
+    lista.forEach(c=>{
+      const it = items[c.item]; if(!it) return;
+      const agregar = (up, inv, variante)=>{ if(up && !vistos.has(up)){ vistos.add(up); ups.push({up, inv:inv||"", titulo:it.title||"", variante:variante||"", sku:c.sku}); } };
+      if(it.variations && it.variations.length){
+        it.variations.forEach(v=>{
+          if(c.variacion && String(v.id)!==String(c.variacion)) return;
+          agregar(v.user_product_id || it.user_product_id, v.inventory_id || it.inventory_id, (v.attribute_combinations||[]).map(a=>a.value_name).join(" · "));
+        });
+      } else agregar(it.user_product_id, it.inventory_id, "");
+    });
+    if(ups.length) res[k] = ups;
+  });
+  return res;
+}
+async function pfTraerDeML(){
+  if(checkViewer("Traer reposición de Mercado Libre")) return;
+  const btn = document.getElementById("btnPfTraerML");
+  const txt = "🔄 Traer reposición de Mercado Libre";
+  btn.disabled = true; btn.textContent = "⏳ Consultando ML…";
+  try{
+    const porSku = await pfUserProductsPorSku();
+    const lista = Object.values(porSku).flat();
+    if(!lista.length) throw new Error("No encontré publicaciones de Full con código de producto de ML. Probá con el Excel.");
+    let hechos = 0;
+    const resp = await _pool(lista, 4, async x=>{
+      const r = await mlGet("/marketplace/fbm/user-products/"+encodeURIComponent(x.up)+"/replenishment?country=AR");
+      let st = null;
+      if(r.ok && x.inv){ const s = await mlGet("/inventories/"+encodeURIComponent(x.inv)+"/stock/fulfillment"); if(s.ok) st = s.data; }
+      hechos++; btn.textContent = `⏳ Consultando ML… ${hechos}/${lista.length}`;
+      return {x, r, st};
+    });
+    const ok = resp.filter(z=>z && z.r && z.r.ok);
+    if(!ok.length){
+      const err = (resp.find(z=>z && z.r) || {}).r;
+      const motivo = err && err.status===403 ? "MercadoLibre no habilitó esta consulta para la cuenta" : (err ? _mlError(err) : "sin respuesta");
+      throw new Error(motivo+". El Excel sigue funcionando como siempre.");
+    }
+    const ordenUrg={"urgente":0,"esta semana":1,"proxima semana":2,"en 2 semanas":3,"sin urgencia":4};
+    const grupos = {};
+    ok.forEach(({x, r, st})=>{
+      const d = r.data || {}, rec = d.recommendation || {}, q = rec.suggested_quantity || {};
+      const sug = rec.recommendation_type==="REPLENISH" ? (Number(q.type==="range" ? q.max : q.value) || 0) : 0;
+      const sales = (d.sales && d.sales.sales_totals) || {};
+      const vend = Number(((sales.units_sold||[])[0]||{}).full) || 0;
+      const total = Number(d.stock && d.stock.total_stock) || 0;
+      const aptas = st ? (Number(st.available_quantity)||0) : 0;
+      const noDisp = st ? (Number(st.not_available_quantity)||0) : 0;
+      const urg = PF_ML_URG[(d.stock && d.stock.shipping_urgency) || ""] || "";
+      const lim = PF_ML_URG[rec.replenishment_deadline || ""] || "";
+      const k = x.sku.toUpperCase();
+      const g = grupos[k] || (grupos[k] = {sku:x.sku, nombreML:x.titulo, codigos:[], vend:0, aptas:0, pendFull:0, sug:0, lim:"", urg:"", urgOrden:9, filas:0});
+      g.filas++;
+      g.codigos.push({cod:x.inv || (d.identifiers && d.identifiers.inventory_id) || x.up, nombre:x.titulo, variante:x.variante, sug,
+        up:x.up, periodo:sales.period||"", rango:q.type==="range" ? (q.min+"–"+q.max) : ""});
+      g.vend += vend; g.aptas += aptas; g.pendFull += st ? Math.max(0, total-aptas-noDisp) : 0; g.sug += sug;
+      if(sug>0){ const uo = ordenUrg[_pfNorm(urg)] ?? 8; if(uo<g.urgOrden){ g.urgOrden=uo; g.urg=urg; g.lim=lim; } }
+    });
+    const lista2 = Object.values(grupos);
+    pfArchivo = PF_ML_ARCHIVO;
+    document.getElementById("pfArchivoNombre").textContent = "🔄 Traído de Mercado Libre";
+    pfArmarLineas(lista2);
+    pfFiltro = pfLineas.some(l=>l.pedir>0)?"pedir":"todos";
+    pfRender();
+    await pfGuardarReporte(lista2, PF_ML_ARCHIVO);
+    const fallas = lista.length - ok.length;
+    toast(`Reposición traída de ML: ${lista2.length} producto(s)`+(fallas?` · ${fallas} sin respuesta de ML`:"")+" ✅", "ok", 6000);
+  }catch(e){ toast("No se pudo traer la reposición de ML: "+e.message, "err", 8000); }
+  btn.disabled = false; btn.textContent = txt;
+}
+
 async function pfGuardarReporte(grupos, archivo){
   if(sesion && sesion.rol && sesion.rol!=="admin") return;
   const ahora = new Date().toISOString();
@@ -6171,7 +6264,7 @@ async function pfMostrarUltimo(yaCargado){
   if(!pfUltimoInfo){ el.style.display="none"; return; }
   const t = Date.parse(pfUltimoInfo.cargado_at), dias = Math.floor((Date.now()-t)/86400000);
   const cuando = new Date(t).toLocaleString("es-AR",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"});
-  const viejo = dias>=7 ? ` <span style="color:var(--orange);font-weight:600;">· tiene ${dias} días, conviene subir uno nuevo</span>` : "";
+  const viejo = dias>=7 ? ` <span style="color:var(--orange);font-weight:600;">· tiene ${dias} días, conviene ${pfUltimoInfo.archivo===PF_ML_ARCHIVO?"traer":"subir"} uno nuevo</span>` : "";
   el.innerHTML = `📋 <strong>Último reporte guardado:</strong> ${esc(cuando)} · ${fmtN(pfUltimoInfo.n)} productos${pfUltimoInfo.archivo?` · ${esc(pfUltimoInfo.archivo)}`:""}${viejo}
     <button class="btn btn-ghost btn-sm" style="margin-left:8px;" onclick="pfVerGuardado()">👁️ Ver</button>`;
   el.style.display = "block";
