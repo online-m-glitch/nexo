@@ -8657,6 +8657,12 @@ function prmPrecios(c, x, precioElegido){
 
 // ── Render ──
 function renderPrm(){
+  try{
+    let ley = document.getElementById("prmLeyendaMargen");
+    const lst = document.getElementById("prmLista");
+    if(!ley && lst){ ley = document.createElement("div"); ley.id = "prmLeyendaMargen"; lst.insertAdjacentElement("beforebegin", ley); }
+    if(ley) ley.innerHTML = nxLeyendaMargen();
+  }catch(e){}
   const st = document.getElementById("prmStats"), el = document.getElementById("prmLista"); if(!el) return;
   const todos = prm.camps.map(c=>({c, its:prm.items[c.id]||[]}));
   const invit = todos.reduce((a,x)=>a+x.its.filter(i=>i.status==="candidate").length,0);
@@ -8787,7 +8793,7 @@ function prmBarraMasiva(c, its){
   return `<div class="prm-masivo admin-only" id="prmM_${cid}">
     <span class="prm-masivo-n" id="prmMN_${cid}">${prmSelTxt(c.id)}</span>
     <button class="btn btn-ghost btn-sm" onclick="prmSelEstado('${cid}','candidate')">Marcar invitados</button>
-    <button class="btn btn-ghost btn-sm" onclick="prmSelRentables('${cid}')" title="Invitados que dejan ganancia al precio de la promo (necesitan costo cargado)">Marcar rentables</button>
+    <button class="btn btn-ghost btn-sm" onclick="prmSelRentables('${cid}')" title="Invitados que quedan Rentables o Aceptables (margen 15% o más) al precio de la promo. No marca los de Revisar, Bajo el piso ni Pérdida (necesitan costo cargado)">Marcar rentables</button>
     <button class="btn btn-ghost btn-sm" onclick="prmSelTodos('${cid}',false)">Limpiar</button>
     ${t.precio?`<label class="prm-masivo-precio">Precio: <select id="prmMModo_${cid}" onchange="document.getElementById('prmMPct_${cid}').style.display=this.value==='pct'?'':'none'">
         <option value="fila">el de cada fila (sugerido si no lo cambiaste)</option>
@@ -8813,7 +8819,10 @@ function prmSelTodos(cid, on){
 function prmSelEstado(cid, est){ prm.sel[cid] = {}; (prm.items[cid]||[]).forEach(x=>{ if(x.status===est) prm.sel[cid][x.id] = true; }); prmSelPintar(cid); }
 function prmSelRentables(cid){
   prm.sel[cid] = {}; let sinCosto = 0;
-  (prm.items[cid]||[]).forEach(x=>{ if(x.status!=="candidate") return; const k = prm.calc[cid+"|"+x.id]; if(!k || k.calc.ganancia==null){ sinCosto++; return; } if(k.calc.ganancia>0) prm.sel[cid][x.id] = true; });
+  (prm.items[cid]||[]).forEach(x=>{ if(x.status!=="candidate") return; const k = prm.calc[cid+"|"+x.id]; if(!k || k.calc.ganancia==null){ sinCosto++; return; }
+    // Solo las que quedan "Rentable" o "Aceptable" (margen ≥15%): nunca "Revisar", "Bajo el piso" ni "Pérdida"
+    const rec = _recMargen(k.calc.pct).rec;
+    if(k.calc.ganancia>0 && (rec==="Rentable" || rec==="Aceptable")) prm.sel[cid][x.id] = true; });
   prmSelPintar(cid);
   if(sinCosto) toast(`${sinCosto} invitado${sinCosto===1?"":"s"} sin costo cargado: no se pueden evaluar.`,"ok",5000);
 }
@@ -11564,6 +11573,19 @@ function nxClasificarPiso(r, sku){
   const o = window[n];
   window[n] = function(x){ return nxClasificarPiso(o.apply(this, arguments), x && x.sku); };
 });
+// Cuadro de referencia: cómo se clasifica el margen (con el piso actual de la cuenta)
+function nxLeyendaMargen(){
+  const g = _nxPisoFmt(rpzMargenGlobal());
+  const ch = (bg, col, t, r) => `<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:12px;background:${bg};color:${col};font-weight:700;white-space:nowrap;">${t}<span style="font-weight:500;">${r}</span></span>`;
+  return `<div class="nx-leyenda-margen" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:11px;margin:6px 0 10px;">
+    <span style="color:var(--text-soft);font-weight:600;" title="Margen = ganancia sobre el precio de venta. El piso es el general de la cuenta (🎯 en Análisis ML); los productos con piso propio en el 🤖 usan el suyo.">Margen:</span>
+    ${ch("var(--green-bg)","var(--green)","Rentable","20% o más")}
+    ${ch("var(--blue-bg, #e8f0fe)","var(--blue, #1a56db)","Aceptable","15% a 20%")}
+    ${ch("var(--orange-bg)","var(--orange)","Revisar",`${g}% a 15%`)}
+    ${ch("var(--red-bg)","var(--red)","Bajo el piso",`0% a ${g}%`)}
+    ${ch("var(--red-bg)","var(--red)","Pérdida","menos de 0%")}
+    <span style="color:var(--text-soft);">· piso ${g}%</span></div>`;
+}
 // Barra de Análisis: textos del filtro con el piso actual + campo para el piso general
 function nxPisoUI(){
   const sel = document.getElementById("analisisFiltro"); if(!sel) return;
@@ -11580,6 +11602,10 @@ function nxPisoUI(){
     inp = document.getElementById("anPisoGral");
   }
   if(document.activeElement !== inp) inp.value = g;
+  // Cuadro de referencia debajo de la barra de filtros
+  let ley = document.getElementById("anLeyendaMargen");
+  if(!ley){ ley = document.createElement("div"); ley.id = "anLeyendaMargen"; const bar = sel.closest(".toolbar") || sel.parentElement; bar.insertAdjacentElement("afterend", ley); }
+  const html = nxLeyendaMargen(); if(ley.dataset.h !== html){ ley.innerHTML = html; ley.dataset.h = html; }
 }
 async function nxGuardarPisoGeneral(valor){
   if(checkViewer("Configurar el piso de margen")){ nxPisoUI(); return; }
@@ -19877,7 +19903,7 @@ async function compatImportar(input){
   }catch(e){ toast("No se pudo leer el Excel: "+(e.message||e),"err",6000); }
 }
 
-const NEXO_VERSION = "v108";
+const NEXO_VERSION = "v109";
 const NEXO_SOPORTE_WA = "5491160123520";
 const NEXO_SOPORTE_MAIL = "gestion.nexo.soft@gmail.com"; // Número de WhatsApp de soporte, solo dígitos con código de país (ej. 5491112345678). Vacío = no se muestra.
 const AYUDA_MANUAL = [
