@@ -1835,6 +1835,7 @@ html[data-theme="dark"] .login-logo .brand{color:var(--text);}
               <h3>🧮 Rentabilidad por venta</h3>
               <div class="toolbar">
                 <input class="search-input" type="text" id="rentBuscar" placeholder="Buscar SKU, producto o Nro. Venta…" oninput="renderRentabilidad()">
+                <span id="rentAdsChk"></span>
                 <select id="rentFiltroOrigen" onchange="renderRentabilidad()" style="padding:7px 10px;border:1.5px solid var(--border);border-radius:7px;font-size:12px;">
                   <option value="">Todos los canales</option>
                   <option value="ML">MercadoLibre</option>
@@ -6609,7 +6610,7 @@ function calcAnaliMLConPrecio(p, precioNuevo){
   const f = precioNuevo / a.precio;
   const comision = a.comisionPct*f + a.comisionFixed;
   const impuesto = a.impuesto*f, percepcion = a.percepcion*f;
-  const recibis = precioNuevo - comision - a.envio - impuesto - percepcion;
+  const recibis = precioNuevo - comision - a.envio - impuesto - percepcion - ((a.ads && a.ads.costoU) || 0);
   const margen = recibis - (p.costo||0);
   return {recibis, margen, margenPct: precioNuevo>0 ? margen/precioNuevo*100 : 0};
 }
@@ -8544,13 +8545,13 @@ const PRM_TIPOS = {
   PRICE_MATCHING:{n:"Precio competitivo", d:"ML pone parte del descuento para igualar a la competencia.", unir:true},
   PRICE_MATCHING_MELI_ALL:{n:"Precio competitivo (100% ML)", d:"El descuento lo paga todo ML; se activa sola."},
   MARKETPLACE_CAMPAIGN:{n:"Co-fondeada", d:"ML pone parte del descuento."},
-  LIGHTNING:{n:"Oferta relámpago", d:"Descuento por pocas horas con stock limitado."},
+  LIGHTNING:{n:"Oferta relámpago", d:"Descuento por pocas horas con stock limitado. Vos elegís el precio y cuántas unidades ofrecés (dentro de lo que pide ML).", unir:true, precio:true, stock:true},
   DOD:{n:"Oferta del día", d:"Descuento por un día."},
   VOLUME:{n:"Descuento por cantidad", d:"Ej.: llevá 3 y pagá 2."},
   PRICE_DISCOUNT:{n:"Descuento individual", d:"Descuento propio sobre una publicación."},
   PRE_NEGOTIATED:{n:"Descuento pre-acordado", d:"Acordado con ML por publicación."},
   SELLER_CAMPAIGN:{n:"Campaña del vendedor", d:"Campaña propia."},
-  UNHEALTHY_STOCK:{n:"Liquidación stock Full", d:"Para stock con antigüedad en Full."}
+  UNHEALTHY_STOCK:{n:"Liquidación stock Full", d:"Para stock con antigüedad en Full.", unir:true}
 };
 const PRM_EST = {candidate:"Invitado", pending:"Programado", started:"Participando", finished:"Terminado"};
 let prm = {camps:[], items:{}, info:{}, pubs:null, abiertos:{}, cargando:false, at:null, calc:{}};
@@ -8565,7 +8566,7 @@ async function mlReq(method, path, data){
   const d = await r.json().catch(()=>({}));
   return {ok: r.ok && !(d && d.error && !Array.isArray(d)), status:r.status, data:d};
 }
-function prmFecha(iso){ const t = Date.parse(iso); return t ? new Date(t).toLocaleDateString("es-AR",{day:"2-digit",month:"2-digit"}) : "—"; }
+function prmFecha(iso){ const t = Date.parse(iso); if(!t) return "—"; const d = new Date(t); return d.toLocaleDateString("es-AR", d.getFullYear()===new Date().getFullYear() ? {day:"2-digit",month:"2-digit"} : {day:"2-digit",month:"2-digit",year:"numeric"}); }
 function prmFaltan(iso){
   const h = (Date.parse(iso)-Date.now())/3600000;
   if(!(h > -1e9)) return "";
@@ -8661,7 +8662,7 @@ async function prmCalcular(itemId, precioComprador, ingresoVendedor){
 // Precio que paga el comprador y lo que cobra el vendedor, según el tipo de campaña
 function prmPrecios(c, x, precioElegido){
   const orig = Number(x.original_price)||0;
-  if(["SMART","PRICE_MATCHING","PRICE_MATCHING_MELI_ALL","MARKETPLACE_CAMPAIGN","PRE_NEGOTIATED"].includes(c.type) && x.meli_percentage!=null){
+  if(["SMART","PRICE_MATCHING","PRICE_MATCHING_MELI_ALL","MARKETPLACE_CAMPAIGN","PRE_NEGOTIATED","UNHEALTHY_STOCK"].includes(c.type) && x.meli_percentage!=null){
     const comprador = Number(x.total_price_for_boosted_offer || x.price) || orig*(1-((Number(x.meli_percentage)||0)+(Number(x.seller_percentage)||0))/100);
     const vendedor = orig*(1-(Number(x.seller_percentage)||0)/100);
     return {comprador, vendedor, mlPone: Math.max(0, vendedor-comprador)};
@@ -8714,9 +8715,33 @@ async function prmTabla(cid){
   const masivo = t.unir && its.some(x=>x.status==="candidate"||x.status==="started"||x.status==="pending");
   box.innerHTML = (masivo ? prmBarraMasiva(c, its) : "") + `<div class="table-wrap"><table><thead><tr>${t.unir?`<th class="admin-only" style="width:28px;"><input type="checkbox" title="Seleccionar todos" onchange="prmSelTodos('${esc(cid)}',this.checked)"></th>`:""}<th>Producto</th><th>Stock</th><th>Precio actual</th><th>Precio promo</th><th>Cobrás</th><th>Comisión + envío + imp.</th><th>Costo</th><th>Ganancia</th><th>Margen</th><th>Estado</th><th></th></tr></thead>
     <tbody>${its.map((x,i)=>`<tr id="prmR_${esc(cid)}_${i}"><td colspan="${t.unir?12:11}" class="atn-sub">⏳ Calculando ${esc((prm.info[x.id]||{}).title||x.id)}…</td></tr>`).join("")}</tbody></table></div>
+    <div class="atn-sub" style="margin-top:6px;">Debajo de cada producto: 🟢 otras promociones en las que ya participa y ⏳ las programadas — en celeste las que tienen aporte de ML, en amarillo las que pagás vos.</div>
     ${!t.unir?`<div class="atn-sub" style="margin-top:6px;">Este tipo de campaña se gestiona desde MercadoLibre (Publicidad › Promociones). Acá ves cuánto ganás.</div>`:""}`;
   await _pool(its.map((x,i)=>({x,i})), 4, async ({x,i})=>{ await prmFila(c, x, i); });
   if(typeof esAdmin==="function" && !esAdmin()) box.querySelectorAll(".admin-only").forEach(e=>e.style.display="none");
+}
+const _prmOtras = {};
+async function prmOtrasPromos(itemId){
+  const k = itemId, ca = _prmOtras[k];
+  if(ca && Date.now()-ca.t < 10*60000) return ca.lista;
+  let lista = [];
+  try{
+    const r = await mlGet(`/seller-promotions/items/${encodeURIComponent(itemId)}?app_version=v2`);
+    if(r.ok && Array.isArray(r.data)) lista = r.data.filter(p=>p.status==="started"||p.status==="pending");
+  }catch(e){}
+  _prmOtras[k] = {t:Date.now(), lista};
+  return lista;
+}
+function prmOtrasHtml(lista, cidActual){
+  const v = (lista||[]).filter(p=>p.id!==cidActual); if(!v.length) return "";
+  return `<div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap;">${v.map(p=>{
+    const nom = p.name || (PRM_TIPOS[p.type]||{}).n || p.type;
+    const ml = Number(p.meli_percentage)||0;
+    const est = p.status==="pending" ? "programada" : "participando";
+    const col = ml>0 ? "background:#e0f2fe;color:#0369a1;" : "background:#fef3c7;color:#92400e;";
+    const tip = `${est==="programada"?"Programada":"Ya participa"} en "${nom}"${p.price?` a $${fmt(p.price)}`:""}. ${ml>0?`Campaña con aporte de ML: ML pone ${ml}%${p.seller_percentage!=null?` y vos ${p.seller_percentage}%`:""}.`:"Sin aporte de ML: el descuento lo pagás vos."}`;
+    return `<span title="${esc(tip)}" style="font-size:10px;font-weight:700;padding:2px 6px;border-radius:10px;${col}cursor:help;white-space:nowrap;">${p.status==="pending"?"⏳":"🟢"} ${esc(nom)} · ${ml>0?`ML pone ${ml}%`:"sin aporte ML"}</span>`;
+  }).join("")}</div>`;
 }
 async function prmFila(c, x, i, precioElegido){
   const __sim = simMoneda((prm.info[x.id]||{}).currency_id);
@@ -8725,6 +8750,7 @@ async function prmFila(c, x, i, precioElegido){
   const pr = prmPrecios(c, x, precioElegido);
   const calc = await prmCalcular(x.id, pr.comprador, pr.vendedor);
   const actual = await prmCalcular(x.id, Number(it.price||x.original_price)||0, Number(it.price||x.original_price)||0);
+  const otrasHtml = prmOtrasHtml(await prmOtrasPromos(x.id), c.id);
   prm.calc[c.id+"|"+x.id] = {pr, calc};
   const rm = _recMargen(calc.pct);
   const desc = x.original_price ? Math.round((1-pr.comprador/x.original_price)*1000)/10 : 0;
@@ -8735,8 +8761,8 @@ async function prmFila(c, x, i, precioElegido){
   const yaMarcado = !!(prm.sel[c.id]||{})[x.id];
   tr.innerHTML = `${t.unir?`<td class="admin-only">${selec?`<input type="checkbox" class="prmChk" data-cid="${esc(c.id)}" data-item="${esc(x.id)}" ${yaMarcado?"checked":""} onchange="prmSelUno('${esc(c.id)}','${esc(x.id)}',this.checked)">`:""}</td>`:""}
     <td style="min-width:220px;"><div class="atn-item" style="margin:0;">${img?`<img src="${esc(_https(img))}" alt="">`:""}<div><a href="${esc(it.permalink||"#")}" target="_blank" rel="noopener">${esc(it.title||x.id)}</a>
-      <div class="atn-sub">${esc(x.id)}${p?` · <strong>SKU ${esc(p.sku)}</strong>`:` · <span style="color:var(--orange);">sin SKU en el Catálogo</span>`}</div></div></div></td>
-    <td class="num">${it.available_quantity!=null?it.available_quantity:"—"}${x.stock?`<div class="atn-sub">pide ${x.stock.min}–${x.stock.max}</div>`:""}</td>
+      <div class="atn-sub">${esc(x.id)}${p?` · <strong>SKU ${esc(p.sku)}</strong>`:` · <span style="color:var(--orange);">sin SKU en el Catálogo</span>`}</div>${otrasHtml}</div></div></td>
+    <td class="num">${it.available_quantity!=null?it.available_quantity:"—"}${prmStockTxt(x)?`<div class="atn-sub">${prmStockTxt(x)}</div>`:""}${prmHorario(x)?`<div class="atn-sub">⏱️ ${prmHorario(x)}</div>`:""}</td>
     <td class="num">${__sim}${fmt(x.original_price||it.price||0)}${actual.ganancia!=null?`<div class="atn-sub">gana ${__sim}${fmt(actual.ganancia)}</div>`:""}</td>
     <td class="num">${editable?`<input type="number" step="any" value="${Math.round(pr.comprador*100)/100}" min="${x.min_discounted_price||0}" max="${x.max_discounted_price||""}" onchange="prmCambiarPrecio('${esc(c.id)}',${i},this.value)" style="width:96px;padding:5px 6px;border:1.5px solid var(--border);border-radius:6px;font-size:12px;background:transparent;color:inherit;">
       <div class="atn-sub">sugerido ${__sim}${fmt(x.suggested_discounted_price||0)} · rango ${__sim}${fmt(x.min_discounted_price||0)}–${__sim}${fmt(x.max_discounted_price||0)}</div>`
@@ -8758,6 +8784,34 @@ async function prmCambiarPrecio(cid, i, v){
   x._precio = Number(v)||null;
   await prmFila(c, x, i, x._precio);
 }
+function prmBodySumar(c, x, precioComprador, stock){
+  if(c.type==="DEAL") return {promotion_id:c.id, promotion_type:"DEAL", deal_price:Math.round(precioComprador*100)/100};
+  if(c.type==="LIGHTNING"){
+    const st = x.stock||{}, min = Number(st.min)||1, max = Number(st.max)||min;
+    return {promotion_id:c.id, promotion_type:"LIGHTNING", offer_id:x.offer_id || x.ref_id, deal_price:Math.round(precioComprador*100)/100,
+      stock: Math.min(max, Math.max(min, Math.round(Number(stock)||min)))};
+  }
+  return {promotion_id:c.id, promotion_type:c.type, offer_id:x.offer_id || x.ref_id};
+}
+function prmQuitarPath(c, x){
+  let q = `/seller-promotions/items/${x.id}?promotion_type=${c.type}&promotion_id=${encodeURIComponent(c.id)}&app_version=v2`;
+  const of = x.offer_id || (c.type==="LIGHTNING" ? x.ref_id : null);
+  if(of) q += `&offer_id=${encodeURIComponent(of)}`;
+  return q;
+}
+// Stock que pide ML (relámpago: mínimo–máximo para invitados; lo que queda para las programadas)
+function prmStockTxt(x){
+  const st = x.stock; if(!st) return "";
+  if(st.min!=null || st.max!=null) return `pide ${st.min??"?"}–${st.max??"?"}`;
+  if(st.remaining_stock!=null) return `ofrecés ${st.remaining_stock}`;
+  return "";
+}
+function prmHorario(x){
+  if(!x.start_date) return "";
+  const d = new Date(x.start_date), h = x.finish_date ? new Date(x.finish_date) : null;
+  const f = d.toLocaleDateString("es-AR",{day:"2-digit",month:"2-digit"}), hi = d.toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"});
+  return `${f} ${hi}${h?"–"+h.toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"}):""}`;
+}
 function prmItemsOrdenados(cid){ return (prm.items[cid]||[]).slice().sort((a,b)=>(a.status==="candidate"?1:0)-(b.status==="candidate"?1:0)); }
 function prmSumar(cid, i){
   const __sim = simMoneda((prm.info[(prmItemsOrdenados(cid)[i]||{}).id]||{}).currency_id);
@@ -8768,9 +8822,12 @@ function prmSumar(cid, i){
     toast(`El precio tiene que estar entre ${__sim}${fmt(x.min_discounted_price||0)} y ${__sim}${fmt(x.max_discounted_price||0)}.`,"err",6000); return;
   }
   const it = prm.info[x.id] || {};
+  if(c.type==="LIGHTNING" && (pr.comprador < (x.min_discounted_price||0) || (x.max_discounted_price && pr.comprador > x.max_discounted_price))){
+    toast(`El precio tiene que estar entre ${__sim}${fmt(x.min_discounted_price||0)} y ${__sim}${fmt(x.max_discounted_price||0)}.`,"err",6000); return;
+  }
   confirmCb = async()=>{
-    const body = c.type==="DEAL" ? {promotion_id:c.id, promotion_type:"DEAL", deal_price:Math.round(pr.comprador*100)/100}
-      : {promotion_id:c.id, promotion_type:c.type, offer_id:x.offer_id || x.ref_id};
+    const stIn = document.getElementById("prmStockRel");
+    const body = prmBodySumar(c, x, pr.comprador, stIn ? stIn.value : null);
     const r = await mlReq("POST", `/seller-promotions/items/${x.id}?app_version=v2`, body);
     if(!r.ok){ toast("ML no aceptó: "+_mlError(r),"err",8000); return; }
     toast("Producto sumado a la promoción ✅","ok");
@@ -8779,7 +8836,8 @@ function prmSumar(cid, i){
   document.getElementById("confirmMsg").innerHTML = `<strong>¿Sumar a "${esc(c.name||c.id)}"?</strong><br><br>${esc(it.title||x.id)}<br>
     <span style="font-size:13px;">Precio para el comprador: <strong>${__sim}${fmt(pr.comprador)}</strong> (antes ${__sim}${fmt(x.original_price)})<br>Cobrás: ${__sim}${fmt(pr.vendedor)}${pr.mlPone?` (ML pone ${__sim}${fmt(pr.mlPone)})`:""}<br>
     ${calc.ganancia!=null?`Ganancia estimada por unidad: <strong style="color:${calc.ganancia>=0?"var(--green)":"var(--red)"};">${__sim}${fmt(calc.ganancia)} (${calc.pct.toFixed(1)}%)</strong>`:"Sin costo cargado: no se puede calcular la ganancia."}</span><br><br>
-    <span style="font-size:12px;color:var(--text-soft);">La promoción se aplica en MercadoLibre del ${prmFecha(c.start_date)} al ${prmFecha(c.finish_date)}.</span>`;
+    ${c.type==="LIGHTNING" && x.stock ? `<div style="margin-top:8px;font-size:13px;">Unidades que ofrecés en la oferta: <input type="number" id="prmStockRel" min="${x.stock.min||1}" max="${x.stock.max||x.stock.min||1}" value="${x.stock.min||1}" style="width:70px;"> <span style="font-size:12px;color:var(--text-soft);">(ML pide entre ${x.stock.min} y ${x.stock.max})</span></div>` : ""}
+    <span style="font-size:12px;color:var(--text-soft);">${c.type==="LIGHTNING" ? "ML te asigna el día y horario de la oferta relámpago." : `La promoción se aplica en MercadoLibre del ${prmFecha(c.start_date)} al ${prmFecha(c.finish_date)}.`}</span>`;
   document.getElementById("confirmBtn").textContent = "➕ Sumar";
   document.getElementById("modalConfirm").classList.add("show");
 }
@@ -8789,9 +8847,7 @@ function prmQuitar(cid, i){
   const c = prm.camps.find(x=>x.id===cid), x = prmItemsOrdenados(cid)[i]; if(!c || !x) return;
   const it = prm.info[x.id] || {};
   confirmCb = async()=>{
-    let q = `/seller-promotions/items/${x.id}?promotion_type=${c.type}&promotion_id=${encodeURIComponent(c.id)}&app_version=v2`;
-    if(x.offer_id) q += `&offer_id=${encodeURIComponent(x.offer_id)}`;
-    const r = await mlReq("DELETE", q);
+    const r = await mlReq("DELETE", prmQuitarPath(c, x));
     if(!r.ok){ toast("ML no aceptó: "+_mlError(r),"err",8000); return; }
     toast("Producto quitado de la promoción","ok");
     prm.items[cid] = null; await prmCargar(false);
@@ -8884,13 +8940,10 @@ async function prmMasivo(cid, accion){
       toast(`${accion==="sumar"?"Sumando":"Quitando"} ${k+1} de ${aplicar.length}…`,"ok",60000);
       let r;
       if(accion==="sumar"){
-        const body = c.type==="DEAL" ? {promotion_id:c.id, promotion_type:"DEAL", deal_price:f.pr.comprador}
-          : {promotion_id:c.id, promotion_type:c.type, offer_id:x.offer_id || x.ref_id};
+        const body = prmBodySumar(c, x, f.pr.comprador, null); // relámpago: el mínimo de unidades que pide ML
         r = await mlReq("POST", `/seller-promotions/items/${x.id}?app_version=v2`, body);
       } else {
-        let q = `/seller-promotions/items/${x.id}?promotion_type=${c.type}&promotion_id=${encodeURIComponent(c.id)}&app_version=v2`;
-        if(x.offer_id) q += `&offer_id=${encodeURIComponent(x.offer_id)}`;
-        r = await mlReq("DELETE", q);
+        r = await mlReq("DELETE", prmQuitarPath(c, x));
       }
       if(r.ok) bien++; else errores.push({t:(f.it.title||x.id), e:_mlError(r)});
       // Si ML rechaza por permisos, no tiene sentido seguir
@@ -9854,6 +9907,16 @@ function promoResumir(lista){
 // Margen con la promoción activa: el comprador paga el precio con descuento (sobre ese precio se calcula la comisión);
 // en las co-fondeadas ML pone su parte y el vendedor cobra el precio normal menos solo su parte del descuento.
 function nxConPromo(p, a){
+  const r0 = _nxConPromoBase(p, a);
+  if(r0 && a && r0 !== a && a.ads && a.ads.costoU > 0){
+    r0.recibis -= a.ads.costoU; r0.margen -= a.ads.costoU;
+    const base = (r0.conPromo && r0.conPromo.comprador) || r0.precio;
+    r0.margenPct = base>0 ? r0.margen/base*100 : 0; r0.ads = a.ads; r0.rec = "Pérdida";
+    try{ if(typeof nxClasificarPiso==="function") nxClasificarPiso(r0, p.sku); }catch(e){}
+  }
+  return r0;
+}
+function _nxConPromoBase(p, a){
   const i = promoInfo(p.sku), pr = i && i.activa;
   if(!a || !pr || !(pr.precio > 0) || !(a.precio > 0)) return a;
   const comprador = pr.precio, orig = pr.original || a.precio;
@@ -11621,6 +11684,7 @@ function nxPisoUI(){
   let ley = document.getElementById("anLeyendaMargen");
   if(!ley){ ley = document.createElement("div"); ley.id = "anLeyendaMargen"; const bar = sel.closest(".toolbar") || sel.parentElement; bar.insertAdjacentElement("afterend", ley); }
   const html = nxLeyendaMargen(); if(ley.dataset.h !== html){ ley.innerHTML = html; ley.dataset.h = html; }
+  if(!document.getElementById("anAdsChk")){ const w = document.createElement("span"); w.id = "anAdsChk"; w.innerHTML = adsChk(); const ref = document.getElementById("anPisoGral"); (ref ? ref.parentElement : sel).insertAdjacentElement("afterend", w); }
 }
 async function nxGuardarPisoGeneral(valor){
   if(checkViewer("Configurar el piso de margen")){ nxPisoUI(); return; }
@@ -13847,6 +13911,130 @@ function calcAnaliML(p){
   else { rec="Pérdida"; cls="badge-red"; }
   return { precio, precioMLReal, desactualizado, comision, comisionFixed, comisionPct, envio, impuesto, percepcion, recibis, margen, margenPct, rec, cls, comisionReal };
 }
+// ================================================================
+// 📣 Publicidad (Mercado Ads). El servidor (nexo-ads-sync, cada 3 h) guarda el gasto por publicación
+// de los últimos 30 días (nexo_ads_items) y por día (nexo_ads_diario).
+// · Análisis: costo de publicidad por unidad = gasto 30 días del producto ÷ todas las unidades vendidas
+//   en ML en esos 30 días (si no hubo ventas, ÷ las unidades que atribuye la publicidad, mínimo 1).
+// · Rentabilidad de ventas: el gasto de cada día se reparte entre las unidades vendidas ese día de ese SKU.
+//   El gasto de días sin ventas queda como "publicidad sin ventas" y se resta de la ganancia neta.
+// · Se puede incluir o no en los cálculos (tilde "📣 Incluir publicidad"), y pausar/activar el anuncio.
+// ================================================================
+let adsItems = {}, adsPorSku = {}, adsDia = {}, _adsAt = 0, _adsCargando = false;
+function adsIncluir(){ try{ return localStorage.getItem("nexo_incluir_ads") !== "0"; }catch(e){ return true; } }
+function adsSetIncluir(v){
+  try{ localStorage.setItem("nexo_incluir_ads", v ? "1" : "0"); }catch(e){}
+  document.querySelectorAll(".nx-ads-chk").forEach(ch=>ch.checked = !!v);
+  try{ const s=document.querySelector(".section.active"); if(s && s.id==="sec-analisis") renderAnalisis(); if(typeof renderRentabilidad==="function") renderRentabilidad(); }catch(e){}
+}
+function adsChk(){ return `<label class="nx-ads-lbl" title="Suma al cálculo el costo de la publicidad de Mercado Ads (últimos 30 días, repartido entre las unidades vendidas)" style="display:inline-flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap;cursor:pointer;"><input type="checkbox" class="nx-ads-chk" ${adsIncluir()?"checked":""} onchange="adsSetIncluir(this.checked)"> 📣 Incluir publicidad</label>`; }
+async function adsCargar(forzar){
+  if(_adsCargando || (!forzar && Date.now()-_adsAt < 10*60000)) return;
+  _adsCargando = true;
+  try{
+    const desde = new Date(Date.now()-120*86400000).toISOString().slice(0,10);
+    const [its, dias] = await Promise.all([
+      sbGetAll("nexo_ads_items","select=ml_item_id,sku,titulo,status,campaign_id,cost_30d,clicks_30d,prints_30d,units_ads_30d,amount_ads_30d,acos,desde,hasta,updated_at",1000),
+      sbGetAll("nexo_ads_diario","select=ml_item_id,sku,fecha,cost,clicks,units_ads,amount_ads&fecha=gte."+desde,1000)
+    ]);
+    adsItems = {}; adsPorSku = {}; adsDia = {};
+    (its||[]).forEach(a=>{
+      adsItems[String(a.ml_item_id).toUpperCase()] = a;
+      const k = a.sku ? String(a.sku).toUpperCase() : null; if(!k) return;
+      const g = adsPorSku[k] = adsPorSku[k] || {cost:0, clicks:0, units:0, amount:0, items:[], activos:0};
+      g.cost += Number(a.cost_30d)||0; g.clicks += Number(a.clicks_30d)||0; g.units += Number(a.units_ads_30d)||0; g.amount += Number(a.amount_ads_30d)||0;
+      g.items.push(a); if(a.status && a.status!=="paused") g.activos++; // active, hold, idle = anuncio encendido
+    });
+    (dias||[]).forEach(d=>{
+      const k = (d.sku ? String(d.sku).toUpperCase() : "#"+String(d.ml_item_id).toUpperCase())+"|"+String(d.fecha).slice(0,10);
+      const g = adsDia[k] = adsDia[k] || {cost:0, units:0};
+      g.cost += Number(d.cost)||0; g.units += Number(d.units_ads)||0;
+    });
+    _adsAt = Date.now();
+    try{ const s=document.querySelector(".section.active"); if(s && s.id==="sec-analisis") renderAnalisis(); if(s && s.id==="sec-ventas" && typeof renderRentabilidad==="function") renderRentabilidad(); }catch(e){}
+  }catch(e){ _adsAt = Date.now(); }
+  finally{ _adsCargando = false; }
+}
+// Unidades vendidas en ML de un SKU en los últimos 30 días
+function adsUnidades30(sku){
+  const k = String(sku||"").toUpperCase(), lim = Date.now()-30*86400000;
+  let u = 0; for(const v of (ventas||[])){ if(v.canal==="ML" && String(v.sku||"").toUpperCase()===k && Date.parse(v.fecha) >= lim) u += Number(v.cantidad)||0; }
+  return u;
+}
+function adsDeSku(sku){
+  const g = sku ? adsPorSku[String(sku).toUpperCase()] : null;
+  if(!g || !(g.cost > 0 || g.items.length)) return null;
+  const vend = adsUnidades30(sku), base = vend > 0 ? vend : Math.max(1, g.units);
+  return Object.assign({}, g, {vendidas:vend, costoU: g.cost/base, acos: g.amount>0 ? g.cost/g.amount*100 : null});
+}
+// Margen con la publicidad incluida (se aplica sobre el resultado de calcAnaliML)
+function nxConAds(p, a){
+  if(!a || !adsIncluir()) return a;
+  const ad = adsDeSku(p.sku); if(!ad || !(ad.costoU > 0)) return a;
+  const recibis = a.recibis - ad.costoU, margen = recibis - (Number(p.costo)||0);
+  const base = (a.conPromo && a.conPromo.comprador) || a.precio;
+  const r = Object.assign({}, a, {recibis, margen, margenPct: base>0 ? margen/base*100 : 0, ads:{costoU:ad.costoU, sinAds:{margen:a.margen, margenPct:a.margenPct}}});
+  r.rec = "Pérdida";
+  try{ if(typeof nxClasificarPiso==="function") nxClasificarPiso(r, p.sku); }catch(e){}
+  return r;
+}
+if(typeof calcAnaliML === "function"){
+  const _calcAnaliMLAds = calcAnaliML;
+  calcAnaliML = function(p){ return nxConAds(p, _calcAnaliMLAds.apply(this, arguments)); };
+}
+// Etiqueta debajo del precio en Análisis
+function adsEtiqueta(p){
+  const ad = adsDeSku(p.sku); if(!ad) return "";
+  const it = ad.items.slice().sort((x,y)=>(y.cost_30d||0)-(x.cost_30d||0))[0];
+  const activo = ad.activos > 0;
+  const tip = `Publicidad (últimos 30 días): gastaste $${fmt(ad.cost)} · ${ad.clicks} clics · ${ad.units} venta(s) atribuidas a la publicidad por $${fmt(ad.amount)}${ad.acos!=null?` (ACOS ${ad.acos.toFixed(0)}%)`:""}. Vendiste ${ad.vendidas} unidad(es) en total en ML: la publicidad te cuesta $${fmt(ad.costoU)} por unidad${adsIncluir()?" y ya está descontada del margen":" (no está incluida en el margen: tildá 📣 Incluir publicidad)"}.`;
+  const col = ad.acos!=null && ad.acos>50 ? "background:#fee2e2;color:#b91c1c;" : "background:#ede9fe;color:#6d28d9;";
+  return `<div style="margin-top:3px;text-align:right;white-space:nowrap;"><span title="${esc(tip)}" style="display:inline-block;font-size:10px;font-weight:700;padding:2px 6px;border-radius:10px;${col}cursor:help;">📣 $${fmt(ad.costoU)}/u${ad.acos!=null?` · ACOS ${ad.acos.toFixed(0)}%`:""}${activo?"":" · ⏸️"}</span>${it?` <button class="btn btn-ghost btn-sm admin-only" style="padding:1px 6px;font-size:10px;" title="${activo?"Pausar":"Activar"} la publicidad de esta publicación en Mercado Ads" onclick="adsCambiarEstado('${esc(it.ml_item_id)}','${activo?"paused":"active"}')">${activo?"⏸️":"▶️"}</button>`:""}</div>`;
+}
+function adsCambiarEstado(itemId, estado){
+  if(checkViewer("Pausar o activar publicidad")) return;
+  const a = adsItems[String(itemId).toUpperCase()] || {};
+  confirmCb = async()=>{
+    const site = (String(itemId).match(/^[A-Z]+/)||["MLA"])[0];
+    const r = await mlReq("PUT", `/advertising/${site}/product_ads/ads/${encodeURIComponent(itemId)}`, {status: estado});
+    if(!r.ok){ toast("ML no aceptó: "+_mlError(r),"err",8000); return; }
+    a.status = estado;
+    try{ await sbUpdate("nexo_ads_items","ml_item_id=eq."+encodeURIComponent(String(itemId).toUpperCase()),{status:estado}); }catch(e){}
+    toast(estado==="paused" ? "Publicidad pausada ⏸️" : "Publicidad activada ▶️","ok");
+    await adsCargar(true);
+  };
+  document.getElementById("confirmMsg").innerHTML = `<strong>¿${estado==="paused"?"Pausar":"Activar"} la publicidad?</strong><br><br>${esc(a.titulo||itemId)} (${esc(itemId)})<br>
+    <span style="font-size:13px;">Últimos 30 días: gastaste $${fmt(a.cost_30d||0)}, ${a.clicks_30d||0} clics y ${a.units_ads_30d||0} venta(s) por publicidad${a.acos!=null?` (ACOS ${Number(a.acos).toFixed(0)}%)`:""}.</span><br>
+    <span style="font-size:12px;color:var(--text-soft);">${estado==="paused"?"El anuncio deja de mostrarse y de gastar. La publicación sigue activa.":"El anuncio vuelve a mostrarse dentro de su campaña de Mercado Ads."}</span>`;
+  document.getElementById("confirmBtn").textContent = estado==="paused" ? "⏸️ Pausar" : "▶️ Activar";
+  document.getElementById("modalConfirm").classList.add("show");
+}
+// Costo de publicidad que le toca a una venta (prorrateo por SKU y día)
+let _adsUnidDia = null, _adsUnidDiaFirma = "";
+function adsCostoVenta(v){
+  if(!adsIncluir() || v.canal!=="ML" || !v.sku) return 0;
+  const firma = (ventas||[]).length+"|"+_adsAt;
+  if(firma !== _adsUnidDiaFirma){
+    _adsUnidDia = {}; _adsUnidDiaFirma = firma;
+    for(const x of (ventas||[])){ if(x.canal!=="ML" || !x.sku) continue; const k = String(x.sku).toUpperCase()+"|"+String(x.fecha).slice(0,10); _adsUnidDia[k] = (_adsUnidDia[k]||0) + (Number(x.cantidad)||0); }
+  }
+  const k = String(v.sku).toUpperCase()+"|"+String(v.fecha).slice(0,10);
+  const d = adsDia[k]; if(!d || !(d.cost > 0)) return 0;
+  const u = _adsUnidDia[k] || 0; if(!u) return 0;
+  return d.cost * (Number(v.cantidad)||0) / u;
+}
+// Gasto de publicidad de un período que no quedó asignado a ninguna venta
+function adsGastoPeriodo(desde, hasta){
+  const d0 = desde ? new Date(desde).toISOString().slice(0,10) : "0000", d1 = hasta ? new Date(hasta).toISOString().slice(0,10) : "9999";
+  let total = 0, asignado = 0;
+  if(!_adsUnidDia) adsCostoVenta({canal:"ML", sku:"_", fecha:"2000-01-01", cantidad:0});
+  for(const k in adsDia){
+    const f = k.slice(k.lastIndexOf("|")+1); if(f < d0 || f > d1) continue;
+    total += adsDia[k].cost;
+    if(_adsUnidDia && _adsUnidDia[k]) asignado += adsDia[k].cost;
+  }
+  return {total, asignado, sinVentas: total-asignado};
+}
 // 🏁 Estado en catálogo (lo revisa el servidor cada hora: nexo-catalogo → nexo_catalogo_estado; avisa por Telegram al perder)
 let catML = {}, _catAt = 0, _catPidiendo = false;
 async function catCargar(forzar){
@@ -13945,7 +14133,7 @@ function renderAnalisis(){
           ${nxPrecioPrefijo(p)}<input type="number" step="any" id="precioAn_${esc(p.sku)}" data-moneda="${esc(p.precio_moneda||'')}" value="${nxPrecioInput(p,a)}" style="width:82px;padding:4px 6px;border:1.5px solid var(--border);border-radius:6px;font-size:12px;text-align:right;" ${p.ml_item_id?'':'disabled title="Vinculá una Publicación ML en Catálogo primero"'}>
           ${p.ml_item_id?`<button class="btn btn-ghost" style="padding:4px 8px;font-size:11px;" onclick="actualizarPrecioAnalisis('${esc(p.sku)}')" title="${p.precio_dinamico?'Tiene la etiqueta de precio dinámico — si está PAUSADA en ML podés actualizarlo igual; si está ACTIVA, va a fallar con el motivo exacto':'Actualizar este precio en MercadoLibre'}">💲</button>`:''}${rpzBotonFila(p)}
         </div>
-        <div style="font-size:10px;color:${a.desactualizado?'var(--red)':'var(--text-soft)'};text-align:right;">${a.precioMLReal?(a.desactualizado?'⚠️ desactualizado':'✓ real ML'):'* sin sincronizar'}</div>${nxPrecioEquiv(p,a)}${promoEtiqueta(p)}${rpzEtiquetaPend(p)}${rpzEtiquetaManual(p)}
+        <div style="font-size:10px;color:${a.desactualizado?'var(--red)':'var(--text-soft)'};text-align:right;">${a.precioMLReal?(a.desactualizado?'⚠️ desactualizado':'✓ real ML'):'* sin sincronizar'}</div>${nxPrecioEquiv(p,a)}${promoEtiqueta(p)}${adsEtiqueta(p)}${rpzEtiquetaPend(p)}${rpzEtiquetaManual(p)}
       </td>
       ${celdaCompetencia(p)}
       <td class="num" style="color:var(--orange);cursor:help;" title="${a.comisionReal?('Cargo por vender: $'+fmt(a.comisionPct)+(a.comisionFixed>0?' + Costo por unidad: $'+fmt(a.comisionFixed):'')):'Comisión estimada (10%) — sincronizá para tener el dato real'}">$${fmt(a.comision)}${a.comisionReal?' ✓':' *'}</td>
@@ -14782,6 +14970,7 @@ async function mostrarSeccion(id){
     _mlPubsCargadas=false; if(vistaAnalisis()==="publicacion") await cargarMlPubs();
   }
   if(id==="mercado"){ renderMercado(); }
+  if(id==="analisis" || id==="ventas") adsCargar(false);
   if(id==="analisis"){ await nexoCargarEnvioPub(); await cargarCompetencia(true); renderAnalisis(); nexoRefrescarPreciosML(false); nexoRefrescarPromosML(false); mostrarUltimaSync("fees","ultimaSyncFees"); mostrarUltimaSync("dinamico","ultimaSyncDinamico"); }
 }
 
@@ -16604,9 +16793,10 @@ function renderRentabilidad(){
 
   const tbody=document.getElementById("rentBody");
   const empty=document.getElementById("rentEmpty");
+  { const w=document.getElementById("rentAdsChk"); if(w && !w.innerHTML && typeof adsChk==="function") w.innerHTML=adsChk(); if(typeof adsCargar==="function") adsCargar(false); }
   const statsEl=document.getElementById("rentStats");
 
-  let totIngreso=0, totRecibi=0, totCosto=0, totGanancia=0, totUnid=0, conCosto=0, totMens=0;
+  let totIngreso=0, totRecibi=0, totCosto=0, totGanancia=0, totUnid=0, conCosto=0, totMens=0, totAds=0;
   const filas=lista.map(v=>{
     const ingreso=v.precio*v.cantidad;
     const recibi=(v.totalNeto||v.ingresoBruto||ingreso)+(typeof pvAjuste==="function"?pvAjuste(v):0);
@@ -16617,14 +16807,15 @@ function renderRentabilidad(){
     const tieneCosto=costoUnit!==null && costoUnit>0;
     // Envío Flex: lo que se le paga a la mensajería propia según la zona (no figura en ML)
     const mens=Number(v.costo_mensajeria)||0;
-    const costoTotal=tieneCosto?costoUnit*v.cantidad+mens:null;
+    const adsV = (typeof adsCostoVenta==="function") ? adsCostoVenta(v) : 0;
+    const costoTotal=tieneCosto?costoUnit*v.cantidad+mens+adsV:null;
     const ganancia=tieneCosto?recibi-costoTotal:null;
     const margen=(tieneCosto && recibi)?(ganancia/recibi*100):null;
 
-    totUnid+=v.cantidad; totIngreso+=ingreso; totRecibi+=recibi; totMens+=mens;
+    totUnid+=v.cantidad; totIngreso+=ingreso; totRecibi+=recibi; totMens+=mens; totAds+=adsV;
     if(tieneCosto){ conCosto++; totCosto+=costoTotal; totGanancia+=ganancia; }
 
-    return {v, ingreso, recibi, costoUnit, tieneCosto, esHistorico, costoTotal, ganancia, margen, mens};
+    return {v, ingreso, recibi, costoUnit, tieneCosto, esHistorico, costoTotal, ganancia, margen, mens, adsV};
   });
 
   const margenPromedio = totRecibi? (totGanancia/totRecibi*100) : 0;
@@ -16634,7 +16825,8 @@ function renderRentabilidad(){
 
   // Gastos operativos del mismo período (no dependen del canal, son del negocio en general)
   const totGastos=sumaGastosPeriodo(desde, hasta);
-  const gananciaNeta=totGanancia-totGastos;
+  const adsPer = (typeof adsGastoPeriodo==="function" && adsIncluir() && canal!=="Tienda") ? adsGastoPeriodo(desde, hasta) : {total:0, sinVentas:0};
+  const gananciaNeta=totGanancia-totGastos-(adsPer.sinVentas||0);
 
   if(statsEl) statsEl.innerHTML=`
     <div class="stat-card"><div class="label">Ventas</div><div class="value">${lista.length}</div></div>
@@ -16643,6 +16835,7 @@ function renderRentabilidad(){
     <div class="stat-card"><div class="label">Recibí neto</div><div class="value green">$${fmt(totRecibi)}</div></div>
     <div class="stat-card"><div class="label">Costo (${conCosto}/${lista.length} con dato)</div><div class="value">$${fmt(totCosto)}</div></div>
     ${totMens>0?`<div class="stat-card" title="Lo que se le paga a la mensajería en los envíos Flex, según la zona (CABA / cordones). Ya está incluido en el Costo."><div class="label">🛵 Mensajería Flex</div><div class="value" style="color:#ea7000;">$${fmt(totMens)}</div></div>`:""}
+    ${(adsIncluir() && (totAds>0 || adsPer.total>0)) ? `<div class="stat-card" title="Gasto de Mercado Ads del período. Lo de cada día se reparte entre las ventas de ese SKU ese día (ya incluido en el Costo); lo de días sin ventas (${"$"+fmt(adsPer.sinVentas||0)}) se resta de la ganancia neta."><div class="label">📣 Publicidad</div><div class="value" style="color:#6d28d9;">$${fmt(adsPer.total||totAds)}</div><div class="sub">$${fmt(totAds)} en ventas · $${fmt(adsPer.sinVentas||0)} sin ventas</div></div>` : ""}
     <div class="stat-card"><div class="label">Ganancia productos</div><div class="value" style="color:${totGanancia>=0?'#16a34a':'#dc2626'};">$${fmt(totGanancia)}</div></div>
     <div class="stat-card"><div class="label">Gastos operativos</div><div class="value" style="color:#ea7000;">$${fmt(totGastos)}</div></div>
     <div class="stat-card" style="border:1.5px solid ${gananciaNeta>=0?'#16a34a':'#dc2626'};"><div class="label">Ganancia neta real</div><div class="value" style="color:${gananciaNeta>=0?'#16a34a':'#dc2626'};font-weight:800;">$${fmt(gananciaNeta)}</div></div>
@@ -16659,7 +16852,7 @@ function renderRentabilidad(){
   const paginaFilas=filas.slice((rentPagina-1)*porPagina, rentPagina*porPagina);
 
   if(tbody) tbody.innerHTML=paginaFilas.map(f=>{
-    const {v,ingreso,recibi,costoUnit,tieneCosto,esHistorico,costoTotal,ganancia,margen,mens}=f;
+    const {v,ingreso,recibi,costoUnit,tieneCosto,esHistorico,costoTotal,ganancia,margen,mens,adsV}=f;
     const margenCls=margen===null?"":margen>=25?"num-pos":margen>=10?"":"num-neg";
     return `<tr>
       <td>${fFecha(v.fecha)}</td>
@@ -16669,7 +16862,7 @@ function renderRentabilidad(){
       <td class="num">${v.cantidad}</td>
       <td class="num">$${fmt(ingreso)}</td>
       <td class="num" style="${tieneCosto?'':'color:var(--text-soft);'}" title="${esHistorico?'Costo congelado al momento de la venta':'Costo actual del catálogo (venta anterior a este cambio)'}">${tieneCosto?'$'+fmt(costoUnit)+(esHistorico?' 🔒':' *'):'sin costo'}</td>
-      <td class="num">${tieneCosto?'$'+fmt(costoTotal):'—'}${mens>0?`<div style="font-size:10px;color:#ea7000;" title="Envío Flex pagado a la mensajería (según zona)">🛵 incl. $${fmt(mens)}</div>`:''}</td>
+      <td class="num">${tieneCosto?'$'+fmt(costoTotal):'—'}${mens>0?`<div style="font-size:10px;color:#ea7000;" title="Envío Flex pagado a la mensajería (según zona)">🛵 incl. $${fmt(mens)}</div>`:''}${adsV>0?`<div style="font-size:10px;color:#6d28d9;" title="Parte del gasto de publicidad de ese día para este producto (repartido entre las unidades vendidas ese día)">📣 incl. $${fmt(adsV)}</div>`:''}</td>
       <td class="num num-pos" style="font-weight:700;">$${fmt(recibi)}</td>
       <td class="num ${ganancia!==null&&ganancia<0?'num-neg':''}" style="font-weight:700;">${tieneCosto?'$'+fmt(ganancia):'—'}</td>
       <td class="num ${margenCls}">${margen!==null?margen.toFixed(0)+'%':'—'}</td>
@@ -19918,7 +20111,7 @@ async function compatImportar(input){
   }catch(e){ toast("No se pudo leer el Excel: "+(e.message||e),"err",6000); }
 }
 
-const NEXO_VERSION = "v110";
+const NEXO_VERSION = "v113";
 const NEXO_SOPORTE_WA = "5491160123520";
 const NEXO_SOPORTE_MAIL = "gestion.nexo.soft@gmail.com"; // Número de WhatsApp de soporte, solo dígitos con código de país (ej. 5491112345678). Vacío = no se muestra.
 const AYUDA_MANUAL = [
