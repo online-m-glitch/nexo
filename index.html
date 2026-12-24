@@ -1205,6 +1205,7 @@ html[data-theme="dark"] .login-logo .brand{color:var(--text);}
         <div><h2>Promociones</h2><div class="sub">Campañas de descuento de MercadoLibre: a qué te invitan y cuánto ganás si entrás</div></div>
         <div style="display:flex;gap:8px;align-items:center;">
           <span id="prmActualizado" style="font-size:11px;color:var(--text-soft);"></span>
+          <button class="btn btn-primary btn-sm admin-only" onclick="crpAbrir()" title="Crear tu propia promoción en MercadoLibre: descuento por porcentaje o por cantidad">➕ Crear promoción</button>
           <button class="btn btn-ghost btn-sm" onclick="prmCargar(true)">🔄 Actualizar</button>
         </div>
       </div>
@@ -8547,7 +8548,7 @@ const PRM_TIPOS = {
   MARKETPLACE_CAMPAIGN:{n:"Co-fondeada", d:"ML pone parte del descuento."},
   LIGHTNING:{n:"Oferta relámpago", d:"Descuento por pocas horas con stock limitado. Vos elegís el precio y cuántas unidades ofrecés (dentro de lo que pide ML).", unir:true, precio:true, stock:true},
   DOD:{n:"Oferta del día", d:"Descuento por un día."},
-  VOLUME:{n:"Descuento por cantidad", d:"Ej.: llevá 3 y pagá 2."},
+  VOLUME:{n:"Descuento por cantidad", d:"Ej.: llevá 3 y pagá 2.", unir:true},
   PRICE_DISCOUNT:{n:"Descuento individual", d:"Descuento propio sobre una publicación."},
   PRE_NEGOTIATED:{n:"Descuento pre-acordado", d:"Acordado con ML por publicación."},
   SELLER_CAMPAIGN:{n:"Campaña del vendedor", d:"Campaña propia."},
@@ -8786,6 +8787,7 @@ async function prmCambiarPrecio(cid, i, v){
 }
 function prmBodySumar(c, x, precioComprador, stock){
   if(c.type==="DEAL") return {promotion_id:c.id, promotion_type:"DEAL", deal_price:Math.round(precioComprador*100)/100};
+  if(c.type==="VOLUME") return {promotion_id:c.id, promotion_type:"VOLUME"};
   if(c.type==="LIGHTNING"){
     const st = x.stock||{}, min = Number(st.min)||1, max = Number(st.max)||min;
     return {promotion_id:c.id, promotion_type:"LIGHTNING", offer_id:x.offer_id || x.ref_id, deal_price:Math.round(precioComprador*100)/100,
@@ -8854,6 +8856,177 @@ function prmQuitar(cid, i){
   };
   document.getElementById("confirmMsg").innerHTML = `<strong>¿Quitar de "${esc(c.name||c.id)}"?</strong><br><br>${esc(it.title||x.id)}<br><span style="font-size:13px;">Vuelve a su precio normal de ${__sim}${fmt(x.original_price||it.price||0)} en MercadoLibre.</span>`;
   document.getElementById("confirmBtn").textContent = "Quitar";
+  document.getElementById("modalConfirm").classList.add("show");
+}
+
+// ================================================================
+// ➕ Crear promoción propia (igual que en MercadoLibre › Promociones › Crear promoción)
+// · Descuento por porcentaje (PRICE_DISCOUNT): por publicación, con fechas. Antes de confirmar muestra
+//   precio promo, lo que recibís y el margen (comisión, envío, impuestos y publicidad si está tildada).
+// · Descuento por cantidad (VOLUME): crea la campaña (Llevá N pagá M · N unidades con P% · P% en la N-ésima)
+//   y le suma los productos elegidos. El margen se calcula con el precio efectivo por unidad.
+// · Los cupones (para todos y los de "Mi página") y la relámpago de Mi página ML no los ofrece por API en Argentina.
+// ================================================================
+let crp = {tipo:"pct", sel:{}, q:""};
+function crpHoy(d){ const x = new Date(Date.now() + (d||0)*86400000); return x.toISOString().slice(0,10); }
+function crpAbrir(){
+  if(checkViewer("Crear promociones")) return;
+  let ov = document.getElementById("modalCrp");
+  if(!ov){
+    ov = document.createElement("div"); ov.className = "overlay"; ov.id = "modalCrp";
+    ov.innerHTML = `<div class="modal" style="max-width:980px;width:96vw;"><button type="button" class="modal-x" aria-label="Cerrar" onclick="document.getElementById('modalCrp').classList.remove('show')">✕</button>
+      <h3>➕ Crear promoción</h3>
+      <div class="fml-tabs" style="margin-bottom:10px;">
+        <button data-crp="pct" onclick="crpTipo('pct')">🏷️ Descuento por porcentaje</button>
+        <button data-crp="vol" onclick="crpTipo('vol')">🛍️ Descuento por cantidad</button>
+        <button data-crp="cup" onclick="crpTipo('cup')">🎟️ Cupones</button>
+      </div>
+      <div id="crpForm"></div>
+      <div style="display:flex;gap:8px;align-items:center;margin:10px 0 6px;flex-wrap:wrap;" id="crpBusca">
+        <input type="search" id="crpQ" class="search-input" placeholder="Buscar SKU, MLA o producto…" oninput="crp.q=this.value;crpPintar()" style="width:240px;">
+        <button class="btn btn-ghost btn-sm" onclick="crpMarcar('rent')" title="Marca los que quedan Rentables o Aceptables (15% o más) con esta promo">Marcar rentables</button>
+        <button class="btn btn-ghost btn-sm" onclick="crpMarcar('none')">Limpiar</button>
+        <span id="crpN" style="font-size:12px;color:var(--text-soft);"></span>
+      </div>
+      <div class="table-wrap" style="max-height:44vh;overflow:auto;" id="crpTablaW"><table><thead><tr><th style="width:28px;"></th><th>Producto</th><th>Precio actual</th><th id="crpThPromo">Precio promo</th><th>Recibís</th><th>Costo</th><th>Ganancia</th><th>Margen</th><th>Ahora en promo</th></tr></thead><tbody id="crpBody"></tbody></table></div>
+      <div class="modal-actions"><button class="btn btn-ghost" onclick="document.getElementById('modalCrp').classList.remove('show')">Cancelar</button><button class="btn btn-primary" id="crpBtn" onclick="crpConfirmar()">Crear</button></div></div>`;
+    ov.addEventListener("click", e=>{ if(e.target===ov) ov.classList.remove("show"); });
+    ov.style.zIndex = "190"; // el modal de confirmación queda por encima
+    document.body.appendChild(ov);
+  }
+  crp.sel = {}; crpTipo(crp.tipo||"pct");
+  ov.classList.add("show");
+}
+function crpTipo(t){
+  crp.tipo = t;
+  document.querySelectorAll("#modalCrp [data-crp]").forEach(b=>b.classList.toggle("active", b.dataset.crp===t));
+  const f = document.getElementById("crpForm"), tab = document.getElementById("crpTablaW"), bus = document.getElementById("crpBusca"), btn = document.getElementById("crpBtn");
+  const inp = (id, lab, val, extra) => `<label style="font-size:12px;display:inline-flex;flex-direction:column;gap:3px;">${lab}<input id="${id}" value="${val}" ${extra||""} oninput="crpPintar()" style="padding:6px 8px;border:1.5px solid var(--border);border-radius:7px;"></label>`;
+  if(t==="cup"){
+    f.innerHTML = `<div class="atn-alerta">🎟️ Los <b>cupones</b> (para todos los compradores y los exclusivos de Mi página: recompra, carritos abandonados, seguidores) y la <b>oferta relámpago de Mi página</b> MercadoLibre no los habilita por API en Argentina (solo en Brasil). Se crean desde ML: <a href="https://www.mercadolibre.com.ar/publicaciones/listado/promos/campa%C3%B1as" target="_blank" rel="noopener">Promociones › Crear promoción</a>. Cuando estén activos, NEXO los muestra en las etiquetas de cada publicación.</div>`;
+    tab.style.display = bus.style.display = "none"; btn.style.display = "none"; return;
+  }
+  tab.style.display = bus.style.display = ""; btn.style.display = "";
+  if(t==="pct"){
+    f.innerHTML = `<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+      ${inp("crpPct","% de descuento","10",'type="number" min="5" max="80" step="0.5" style="width:90px;"')}
+      ${inp("crpDesde","Desde",crpHoy(0),'type="date"')}
+      ${inp("crpHasta","Hasta",crpHoy(14),'type="date"')}
+      <span style="font-size:11px;color:var(--text-soft);max-width:420px;">Descuento individual por publicación (precio tachado + "% OFF"). ML exige al menos 5% de descuento y hasta 80%. Mientras dure, no podés cambiar el precio normal de esa publicación.</span></div>`;
+    document.getElementById("crpThPromo").textContent = "Precio promo";
+    btn.textContent = "🏷️ Crear descuento";
+  } else {
+    f.innerHTML = `<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+      <label style="font-size:12px;display:inline-flex;flex-direction:column;gap:3px;">Tipo<select id="crpSub" onchange="crpPintar()" style="padding:6px 8px;border:1.5px solid var(--border);border-radius:7px;">
+        <option value="BNGM">Llevá N y pagá M (ej. 3x2)</option><option value="BNSP">Llevá N unidades con P% de descuento</option><option value="SPONTH">P% de descuento en la N-ésima unidad</option></select></label>
+      ${inp("crpN1","Cantidad (N)","2",'type="number" min="2" max="9" style="width:70px;"')}
+      ${inp("crpM","Pagás (M)","1",'type="number" min="1" max="8" style="width:70px;"')}
+      ${inp("crpP","% desc. (P)","50",'type="number" min="5" max="80" style="width:80px;"')}
+      ${inp("crpNom","Nombre de la campaña","Descuento por cantidad",'style="width:200px;"')}
+      ${inp("crpDesde","Desde",crpHoy(0),'type="date"')}
+      ${inp("crpHasta","Hasta",crpHoy(30),'type="date"')}
+      <label style="font-size:12px;display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="crpComb" checked onchange="crpPintar()"> Combinar productos distintos</label></div>
+      <div style="font-size:11px;color:var(--text-soft);margin-top:6px;" id="crpVolTxt"></div>`;
+    document.getElementById("crpThPromo").textContent = "Precio efectivo x u.";
+    btn.textContent = "🛍️ Crear campaña";
+  }
+  crpPintar();
+}
+function crpVal(id){ const e = document.getElementById(id); return e ? e.value : ""; }
+// Factor de precio efectivo por unidad
+function crpFactor(){
+  if(crp.tipo==="pct") return 1 - (Number(crpVal("crpPct"))||0)/100;
+  const sub = crpVal("crpSub"), n = Math.max(2, Number(crpVal("crpN1"))||2), m = Number(crpVal("crpM"))||1, p = (Number(crpVal("crpP"))||0)/100;
+  if(sub==="BNGM") return Math.min(1, m/n);
+  if(sub==="BNSP") return 1-p;
+  return (n-1 + (1-p))/n; // SPONTH
+}
+function crpTextoVol(){
+  const sub = crpVal("crpSub"), n = crpVal("crpN1"), m = crpVal("crpM"), p = crpVal("crpP");
+  return sub==="BNGM" ? `Llevá ${n} y pagá ${m}` : sub==="BNSP" ? `Llevando ${n} unidades, ${p}% de descuento en cada una` : `${p}% de descuento en la unidad ${n}`;
+}
+function crpProductos(){
+  const q = String(crp.q||"").toLowerCase().trim();
+  return (productos||[]).filter(p=>p.ml_item_id && /^[A-Z]{3}\d+$/.test(String(p.ml_item_id)) && p.estado_ml!=="closed")
+    .filter(p=>!q || String(p.sku||"").toLowerCase().includes(q) || String(p.nombre||"").toLowerCase().includes(q) || String(p.ml_item_id||"").toLowerCase().includes(q));
+}
+function crpCalc(p){
+  const a = calcAnaliML(p); if(!a || !a.precio) return null;
+  const precio = Math.round(a.precio * crpFactor() * 100)/100;
+  const m = calcAnaliMLConPrecio(p, precio);
+  return {actual:a.precio, precio, recibis: m ? m.recibis : null, ganancia: m ? m.margen : null, pct: m ? m.margenPct : null, costo:Number(p.costo)||0};
+}
+function crpPintar(){
+  if(crp.tipo==="cup") return;
+  if(crp.tipo==="vol"){ const t = document.getElementById("crpVolTxt"); if(t) t.textContent = `Así lo ve el comprador: "${crpTextoVol()}". Precio efectivo por unidad = ${Math.round(crpFactor()*1000)/10}% del precio. Un descuento por cantidad no se combina con otros descuentos de la misma publicación.`;
+    const sub = crpVal("crpSub"); const m = document.getElementById("crpM"), pp = document.getElementById("crpP");
+    if(m) m.parentElement.style.display = sub==="BNGM" ? "" : "none"; if(pp) pp.parentElement.style.display = sub==="BNGM" ? "none" : ""; }
+  const lista = crpProductos();
+  const filas = lista.slice(0,300).map(p=>{
+    const k = crpCalc(p), rm = k && k.pct!=null ? _recMargen(k.pct) : null, sel = !!crp.sel[p.sku];
+    const pi = promoInfo(p.sku), act = pi && pi.activa;
+    return `<tr><td><input type="checkbox" ${sel?"checked":""} data-sku="${esc(p.sku)}" onchange="crpSel(this)"></td>
+      <td style="min-width:200px;"><span class="sku-tag">${esc(p.sku)}</span> ${esc((p.nombre||"").slice(0,60))}<div class="atn-sub">${esc(p.ml_item_id)}</div></td>
+      <td class="num">${k?"$"+fmt(k.actual):"—"}</td><td class="num">${k?"$"+fmt(k.precio):"—"}</td>
+      <td class="num">${k&&k.recibis!=null?"$"+fmt(k.recibis):"—"}</td><td class="num">${k&&k.costo?"$"+fmt(k.costo):"—"}</td>
+      <td class="num" style="font-weight:700;">${k&&k.ganancia!=null&&k.costo?`<span class="${k.ganancia>=0?"num-pos":"num-neg"}">$${fmt(k.ganancia)}</span>`:"—"}</td>
+      <td class="num">${k&&k.pct!=null&&k.costo?k.pct.toFixed(1)+"%":"—"}${rm&&k.costo?` <span class="badge ${rm.cls}">${rm.rec}</span>`:""}</td>
+      <td>${act?`<span class="badge badge-orange" title="${esc(act.nombre)}">${esc(act.nombre)} −${act.pct}%</span>`:""}</td></tr>`;
+  }).join("");
+  document.getElementById("crpBody").innerHTML = filas || `<tr><td colspan="9" class="atn-vacio">No hay productos con publicación activa que coincidan.</td></tr>`;
+  crpContar();
+}
+function crpSel(ch){ const k = ch.dataset.sku; if(ch.checked) crp.sel[k] = true; else delete crp.sel[k]; crpContar(); }
+function crpContar(){ const n = Object.keys(crp.sel).length; const e = document.getElementById("crpN"); if(e) e.textContent = n ? `${n} seleccionado${n===1?"":"s"}` : ""; }
+function crpMarcar(modo){
+  crp.sel = {};
+  if(modo==="rent") crpProductos().forEach(p=>{ const k = crpCalc(p); if(k && k.costo && k.pct!=null){ const r = _recMargen(k.pct).rec; if(r==="Rentable"||r==="Aceptable") crp.sel[p.sku] = true; } });
+  crpPintar();
+}
+function crpConfirmar(){
+  if(checkViewer("Crear promociones")) return;
+  const elegidos = (productos||[]).filter(p=>crp.sel[p.sku]);
+  if(!elegidos.length){ toast("Elegí al menos un producto.","err"); return; }
+  const desde = crpVal("crpDesde"), hasta = crpVal("crpHasta");
+  if(!desde || !hasta || hasta <= desde){ toast("Revisá las fechas: \"Hasta\" tiene que ser posterior a \"Desde\".","err"); return; }
+  const det = elegidos.map(p=>({p, k:crpCalc(p)}));
+  const perd = det.filter(d=>d.k && d.k.costo && d.k.ganancia<0).length;
+  const titulo = crp.tipo==="pct" ? `Descuento de ${crpVal("crpPct")}% en ${elegidos.length} publicación(es)` : `Campaña "${esc(crpVal("crpNom"))}": ${esc(crpTextoVol())} · ${elegidos.length} publicación(es)`;
+  confirmCb = async()=>{
+    const ini = desde+"T00:00:00", fin = hasta+"T23:59:59";
+    let bien = 0; const errores = [];
+    if(crp.tipo==="pct"){
+      for(let i=0;i<det.length;i++){
+        const {p, k} = det[i]; if(!k){ errores.push({t:p.sku, e:"sin precio"}); continue; }
+        toast(`Creando descuento ${i+1} de ${det.length}…`,"ok",60000);
+        const r = await mlReq("POST", `/seller-promotions/items/${encodeURIComponent(p.ml_item_id)}?app_version=v2`, {promotion_type:"PRICE_DISCOUNT", deal_price:Math.round(k.precio), start_date:ini, finish_date:fin});
+        if(r.ok) bien++; else errores.push({t:p.sku+" · "+(p.nombre||"").slice(0,40), e:_mlError(r)});
+      }
+    } else {
+      const sub = crpVal("crpSub"), body = {promotion_type:"VOLUME", sub_type:sub, name:crpVal("crpNom")||"Descuento por cantidad",
+        buy_quantity:Number(crpVal("crpN1"))||2, allow_combination: !!document.getElementById("crpComb")?.checked, start_date:ini, finish_date:fin};
+      if(sub==="BNGM") body.pay_quantity = Number(crpVal("crpM"))||1; else body.discount_percentage = Number(crpVal("crpP"))||0;
+      const rc = await mlReq("POST", "/seller-promotions/promotions?app_version=v2", body);
+      const pid = rc.ok && rc.data && (rc.data.id || rc.data.promotion_id);
+      if(!rc.ok || !pid){ toast("ML no aceptó la campaña: "+_mlError(rc),"err",9000); return; }
+      for(let i=0;i<det.length;i++){
+        const {p} = det[i];
+        toast(`Sumando ${i+1} de ${det.length}…`,"ok",60000);
+        const r = await mlReq("POST", `/seller-promotions/items/${encodeURIComponent(p.ml_item_id)}?app_version=v2`, {promotion_id:pid, promotion_type:"VOLUME"});
+        if(r.ok) bien++; else errores.push({t:p.sku+" · "+(p.nombre||"").slice(0,40), e:_mlError(r)});
+      }
+    }
+    document.getElementById("modalCrp").classList.remove("show");
+    if(errores.length){ toast(`${bien} de ${det.length} listo${bien===1?"":"s"}`, bien?"ok":"err", 4000); prmMostrarErrores("sumar", bien, errores); }
+    else toast(`✅ Promoción creada en ${bien} publicación${bien===1?"":"es"}`,"ok",6000);
+    try{ _promoAt = 0; nexoRefrescarPromosML(true); }catch(e){}
+    try{ prm.items = {}; await prmCargar(true); }catch(e){}
+  };
+  document.getElementById("confirmMsg").innerHTML = `<strong>¿Crear esta promoción en MercadoLibre?</strong><br><br>${titulo}<br>
+    <span style="font-size:13px;">Del ${desde.split("-").reverse().join("/")} al ${hasta.split("-").reverse().join("/")}.</span>
+    <div class="table-wrap" style="max-height:220px;overflow:auto;margin-top:8px;"><table style="font-size:12px;"><thead><tr><th>Producto</th><th>Precio${crp.tipo==="vol"?" efectivo":" promo"}</th><th>Ganancia/u.</th></tr></thead><tbody>${det.slice(0,30).map(d=>`<tr><td>${esc(d.p.sku)}</td><td class="num">${d.k?"$"+fmt(d.k.precio):"—"}</td><td class="num">${d.k&&d.k.costo&&d.k.ganancia!=null?`<span style="color:${d.k.ganancia>=0?"var(--green)":"var(--red)"};">$${fmt(d.k.ganancia)} (${d.k.pct.toFixed(1)}%)</span>`:"—"}</td></tr>`).join("")}</tbody></table></div>
+    ${perd?`<div class="atn-alerta" style="margin-top:8px;">⚠️ ${perd} producto${perd===1?"":"s"} quedaría${perd===1?"":"n"} con pérdida.</div>`:""}`;
+  document.getElementById("confirmBtn").textContent = crp.tipo==="pct" ? "🏷️ Crear descuento" : "🛍️ Crear campaña";
   document.getElementById("modalConfirm").classList.add("show");
 }
 
@@ -20111,7 +20284,7 @@ async function compatImportar(input){
   }catch(e){ toast("No se pudo leer el Excel: "+(e.message||e),"err",6000); }
 }
 
-const NEXO_VERSION = "v113";
+const NEXO_VERSION = "v114";
 const NEXO_SOPORTE_WA = "5491160123520";
 const NEXO_SOPORTE_MAIL = "gestion.nexo.soft@gmail.com"; // Número de WhatsApp de soporte, solo dígitos con código de país (ej. 5491112345678). Vacío = no se muestra.
 const AYUDA_MANUAL = [
