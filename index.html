@@ -6707,13 +6707,28 @@ async function compActualizarSkuPTW(p, cat, silencioso){
   const r = await mlGet(`/items/${encodeURIComponent(miItem)}/price_to_win?siteId=${site}&version=v2`);
   if(!r.ok || !r.data || r.data.error){ if(!silencioso) toast("No se pudo consultar la competencia: "+_mlError(r),"err",6000); return {ok:false, motivo:"api", status:r.status}; }
   const d = r.data, misIds = await compMisIds(), ahora = new Date().toISOString();
+  // Si tu publicación no está compitiendo, averiguar por qué (pausada, sin stock, no adherida al catálogo)
+  let motivoNoCompite = "";
+  if(d.status==="not_listed" || !d.status){
+    const ii = await mlGet(`/items/${encodeURIComponent(miItem)}?attributes=id,status,sub_status,catalog_listing`);
+    const it = (ii.ok && ii.data) || {};
+    const subs = it.sub_status || [];
+    if(it.status==="paused" && subs.includes("out_of_stock")) motivoNoCompite = `Tu publicación ${miItem} está pausada por falta de stock: mientras no tenga stock no compite en el catálogo y ML no muestra al ganador.`;
+    else if(it.status==="paused") motivoNoCompite = `Tu publicación ${miItem} está pausada: mientras esté pausada no compite en el catálogo y ML no muestra al ganador.`;
+    else if(it.status && it.status!=="active") motivoNoCompite = `Tu publicación ${miItem} no está activa (${it.status}): no compite en el catálogo.`;
+    else if((d.reason||[]).includes("item_not_opted_in")) motivoNoCompite = `Tu publicación ${miItem} no está compitiendo en este catálogo (no adherida). Activala o compartila en el catálogo desde ML para ver al ganador.`;
+    else motivoNoCompite = `Tu publicación ${miItem} no está compitiendo en el catálogo en este momento.`;
+  }
   const lista = [];
   const w = d.winner || null;
   let wItem = null, wUser = null;
   if(w && w.item_id && w.item_id !== miItem){
     const wi = await mlGet(`/items/${encodeURIComponent(w.item_id)}?attributes=id,seller_id,shipping,listing_type_id,official_store_id,price,original_price,warranty`);
     if(wi.ok && wi.data) wItem = wi.data;
-    if(wItem && wItem.seller_id){ const u = await mlGet("/users?ids="+wItem.seller_id); if(u.ok && Array.isArray(u.data) && u.data[0] && u.data[0].body) wUser = u.data[0].body; }
+    if(wItem && wItem.seller_id){
+      const u = await mlGet("/users?ids="+wItem.seller_id); if(u.ok && Array.isArray(u.data) && u.data[0] && u.data[0].body) wUser = u.data[0].body;
+      if(!wUser || !wUser.nickname){ const u2 = await mlGet("/users/"+encodeURIComponent(wItem.seller_id)); if(u2.ok && u2.data && u2.data.nickname) wUser = u2.data; }
+    }
     lista.push({ item_id:w.item_id, seller_id:wItem?.seller_id||null, vendedor:wUser?.nickname||"Ganador del catálogo",
       reputacion:wUser?.seller_reputation?.level_id||"", medalla:wUser?.seller_reputation?.power_seller_status||"", ventas_hist:wUser?.seller_reputation?.transactions?.total||0,
       tienda_oficial:!!wItem?.official_store_id, precio:Number(w.price)||0, precio_original:wItem?.original_price||null,
@@ -6728,7 +6743,7 @@ async function compActualizarSkuPTW(p, cat, silencioso){
   const resumen = { total:null, vendedores: otros.length, min: otros[0]?.precio ?? null, max: otros[0]?.precio ?? null, mediana: otros[0]?.precio ?? null,
     mi_precio: miPrecio, mi_posicion: d.status==="winning" ? 1 : (otros.length ? 2 : 1), full: otros.filter(o=>o.logistica==="fulfillment").length,
     mas_barato: otros[0] ? {vendedor:otros[0].vendedor, precio:otros[0].precio, item_id:otros[0].item_id} : null, se_fueron:0,
-    limitado:true, estado:d.status||"", price_to_win: d.price_to_win!=null ? Number(d.price_to_win) : null, boosts_faltan:faltan, razones:d.reason||[] };
+    limitado:true, estado:d.status||"", motivo_no_compite: motivoNoCompite, price_to_win: d.price_to_win!=null ? Number(d.price_to_win) : null, boosts_faltan:faltan, razones:d.reason||[] };
   const previo0 = compDe(p);
   const fila = {cliente_id:clienteId, sku:p.sku, catalog_product_id:cat, vinculo:(previo0&&previo0.vinculo)||(p.catalog_product_id===cat?"auto":"manual"),
     producto_ml:(previo0&&previo0.producto_ml)||null, ofertas:lista, resumen, actualizado_at:ahora};
@@ -6824,7 +6839,7 @@ function compRender(){
       <div class="stat-card"><div class="label">Vendedores</div><div class="value">${s.vendedores||0}</div><div class="sub">${s.full||0} con Full${s.se_fueron?` · ${s.se_fueron} ya no está(n)`:""}</div></div>
     </div>
     ${s.limitado ? `<div style="font-size:12px;background:#fffaf0;border:1px solid #fde2b8;border-radius:8px;padding:8px 10px;margin-bottom:8px;">
-      ${s.estado==="winning"?"🏆 <b>Estás ganando el catálogo.</b>":s.estado==="sharing_first_place"?"🏆 <b>Compartís el primer lugar.</b>":s.estado==="competing"?"⚠️ <b>Estás perdiendo el catálogo.</b>":"ℹ️ "+esc(s.estado||"")}
+      ${s.estado==="winning"?"🏆 <b>Estás ganando el catálogo.</b>":s.estado==="sharing_first_place"?"🏆 <b>Compartís el primer lugar.</b>":s.estado==="competing"?"⚠️ <b>Estás perdiendo el catálogo.</b>":("⏸️ <b>"+esc(s.motivo_no_compite||"Tu publicación no está compitiendo en el catálogo.")+"</b>")}
       ${s.price_to_win && mio && s.price_to_win < mio ? ` Precio para ganar según ML: <b>$${fmt(s.price_to_win)}</b> (tu margen ahí: ${mg(s.price_to_win)}).` : ""}
       ${(s.boosts_faltan||[]).length ? ` Al ganador le suma: <b>${esc(s.boosts_faltan.join(", "))}</b>.` : ""}
       <div style="color:var(--text-soft);margin-top:3px;">MercadoLibre ya no deja ver la lista completa de vendedores: se muestra el ganador del catálogo y tu publicación.</div></div>` : ""}
@@ -6833,7 +6848,7 @@ function compRender(){
       · actualizado ${compHace(c.actualizado_at)}
       <button class="btn btn-ghost btn-sm admin-only" id="btnCompActualizar" onclick="compActualizarActual()">🔄 Actualizar ahora</button>
       <button class="btn btn-ghost btn-sm admin-only" onclick="compMostrarVincular(productos.find(x=>x.sku===_compSku))">🔗 Cambiar producto vinculado</button>
-      ${sugerido && mio && mio>sugerido ? `<button class="btn btn-primary btn-sm admin-only" onclick="compUsarPrecio(${sugerido})" title="Aplica este precio en MercadoLibre (pide confirmación). Si el producto tiene 🤖, baja su margen mínimo para que lo mantenga.">Usar $${fmt(sugerido)} (1 menos que el más barato · margen ${mg(sugerido)})</button>`:""}
+      ${sugerido && mio && mio>sugerido ? `<button class="btn btn-primary btn-sm admin-only" onclick="compUsarPrecio(${sugerido})" title="Aplica este precio en MercadoLibre (pide confirmación). Si el producto tiene 🤖, baja su margen mínimo para que lo mantenga.">Usar $${fmt(sugerido)} (${s.limitado?"precio para ganar según ML":"1 menos que el más barato"} · margen ${mg(sugerido)})</button>`:""}
     </div>`;
   const rep = o=>{ const r = COMP_REP[o.reputacion]; return r ? `<span title="Reputación ${r[1]}" style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${r[0]};margin-right:4px;"></span>` : ""; };
   cuerpo.innerHTML = `<div class="table-wrap" style="max-height:46vh;overflow:auto;"><table>
@@ -19903,7 +19918,7 @@ async function compatImportar(input){
   }catch(e){ toast("No se pudo leer el Excel: "+(e.message||e),"err",6000); }
 }
 
-const NEXO_VERSION = "v109";
+const NEXO_VERSION = "v110";
 const NEXO_SOPORTE_WA = "5491160123520";
 const NEXO_SOPORTE_MAIL = "gestion.nexo.soft@gmail.com"; // Número de WhatsApp de soporte, solo dígitos con código de país (ej. 5491112345678). Vacío = no se muestra.
 const AYUDA_MANUAL = [
