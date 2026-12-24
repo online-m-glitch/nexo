@@ -1167,7 +1167,10 @@ html[data-theme="dark"] .login-logo .brand{color:var(--text);}
 
         <!-- Mensajes -->
         <div class="atn-pane card" id="atnPane-mensajes">
-          <h3 style="margin:0 0 6px;font-size:16px;">Mensajes de ventas sin leer</h3>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:6px;">
+            <h3 style="margin:0;font-size:16px;">Mensajes de ventas sin leer</h3>
+            <button class="btn btn-ghost btn-sm" onclick="retAbrir()" id="btnRetiroMsg" title="Mensaje automático al comprador cuando la venta es para retirar en tu local">🏬 Mensaje automático de retiro</button>
+          </div>
           <p style="font-size:12px;color:var(--text-soft);margin:0 0 12px;">Ver los mensajes acá <strong>no los marca como leídos</strong> en ML. El vendedor no puede iniciar una conversación, y en ventas por <strong>Full</strong> ML no deja escribir hasta que el paquete se entrega. Máximo 350 caracteres por mensaje.</p>
           <div id="atnMsgLista"></div>
         </div>
@@ -4321,10 +4324,11 @@ const _mercFeeCache = {}, _mercFeePend = {};
 // Reintenta una vez y, si sigue, consulta cada publicación por separado y arma la misma respuesta.
 async function mlGet(path){
   let res = await _mlGet1(path);
-  if(!res.ok && res.status===403 && /deprecated/i.test(String(res.data&&(res.data.error||res.data.message)||"")) && /^\/items\?ids=/.test(path)){
-    await new Promise(ok=>setTimeout(ok,900));
-    res = await _mlGet1(path);
-    if(!res.ok && res.status===403){
+  const _multi = /^\/items\?ids=/.test(path);
+  // ML dejó de responder la consulta múltiple: 410 (Gone) o 403 "deprecated" → una por una
+  if(_multi && !res.ok && (res.status===410 || (res.status===403 && /deprecated/i.test(String(res.data&&(res.data.error||res.data.message)||""))))){
+    if(res.status===403){ await new Promise(ok=>setTimeout(ok,900)); res = await _mlGet1(path); }
+    if(!res.ok && (res.status===403 || res.status===410)){
       const q = path.slice(path.indexOf("?")+1).split("&");
       const ids = decodeURIComponent((q.find(x=>x.startsWith("ids="))||"ids=").slice(4)).split(",").map(x=>x.trim()).filter(Boolean);
       const resto = q.filter(x=>!x.startsWith("ids=")).join("&");
@@ -5319,7 +5323,7 @@ function renderImportarML(){
       <td><input type="checkbox" ${f.sel?"checked":""} onchange="impMLMarcar(${i}, this.checked)" aria-label="Importar ${esc(f.sku)}"></td>
       <td><strong>${esc(f.sku)}</strong></td>
       <td style="min-width:220px;">${p.thumbnail?`<img src="${esc(p.thumbnail)}" alt="" style="width:30px;height:30px;object-fit:contain;background:#fff;border-radius:5px;vertical-align:middle;margin-right:6px;">`:""}${esc(p.titulo)}</td>
-      <td>${link(p)} ${tipo(p)} ${est(p)}<div style="font-size:10px;color:var(--text-soft);">$${fmt(p.precio)} · ${p.vendidos} vendidos · stock ${p.stock_disponible}</div></td>
+      <td>${link(p)} ${tipo(p)} ${est(p)}<div style="font-size:10px;color:var(--text-soft);">$${fmt(p.precio)}${p.sku?promoMini(p.sku):""} · ${p.vendidos} vendidos · stock ${p.stock_disponible}</div></td>
       <td style="font-size:11px;">${f.otras.length ? f.otras.map(o=>`${link(o)} ${o.es_catalogo?"📘":""} ${esc(estadoMLInfo(o.estado)?.label||o.estado)}`).join("<br>") : "—"}</td>
       <td>${accion}</td>
     </tr>`;
@@ -5606,7 +5610,7 @@ function renderAnalisisPublicaciones(){
       </td>
       <td style="max-width:220px;">${esc(pub.titulo)}<div style="font-size:10px;color:var(--text-soft);">${pub.vendidos||0} vendidos · stock ${pub.stock_disponible||0}</div></td>
       <td class="num">${a.costo!=null?"$"+fmt(a.costo):"—"}</td>
-      <td class="num">${esMonedaExt(a.moneda) ? `${simMoneda(a.moneda)} ${a.precioPub.toLocaleString("es-AR",{maximumFractionDigits:2})}<div style="font-size:10px;color:var(--text-soft);">≈ ${monedaTxt(null)}${fmt(a.precio)}</div>` : "$"+fmt(a.precio)}</td>
+      <td class="num">${esMonedaExt(a.moneda) ? `${simMoneda(a.moneda)} ${a.precioPub.toLocaleString("es-AR",{maximumFractionDigits:2})}<div style="font-size:10px;color:var(--text-soft);">≈ ${monedaTxt(null)}${fmt(a.precio)}</div>` : "$"+fmt(a.precio)}${pub.es_principal&&pub.sku?`<div>${promoMini(pub.sku,{bloque:true})}</div>`:""}</td>
       <td class="num" style="color:var(--orange);" title="${a.comisionReal?("Comisión real para esta publicación"+(a.comisionFixed>0?" (incluye $"+fmt(a.comisionFixed)+" de costo fijo)":"")):"Estimada 10% — tocá 🔄 Comisiones por publicación"}">$${fmt(a.comision)}${a.comisionReal?" ✓":" *"}</td>
       <td class="num" style="color:var(--orange);">$${fmt(a.envio)}${a.comisionReal?(a.envio>0?" ✓":""):" *"}</td>
       <td class="num" style="color:var(--orange);">$${fmt(a.impuesto)} *</td>
@@ -6814,7 +6818,7 @@ function compRender(){
   const sugerido = s.limitado ? (s.price_to_win && mio && s.price_to_win < mio ? Math.round(s.price_to_win) : null) : (s.min ? s.min - 1 : null);
   cab.innerHTML = `
     <div class="stats-grid" style="margin-bottom:10px;">
-      <div class="stat-card"><div class="label">Tu precio</div><div class="value">$${fmt(mio)}</div><div class="sub">margen ${aMio?aMio.margenPct.toFixed(1)+"%":"—"}${s.mi_posicion&&s.vendedores?` · puesto ${s.mi_posicion} de ${s.vendedores+1}`:""}</div></div>
+      <div class="stat-card"><div class="label">Tu precio</div><div class="value">$${fmt(mio)}</div>${promoMini(p.sku,{bloque:true})?`<div>${promoMini(p.sku,{bloque:true})}</div>`:""}<div class="sub">margen ${aMio?aMio.margenPct.toFixed(1)+"%":"—"}${s.mi_posicion&&s.vendedores?` · puesto ${s.mi_posicion} de ${s.vendedores+1}`:""}</div></div>
       <div class="stat-card"><div class="label">${s.limitado?"Ganador del catálogo":"Más barato"}</div><div class="value" style="color:var(--red);">${s.min!=null?"$"+fmt(s.min):"—"}</div><div class="sub">${esc(s.mas_barato?.vendedor||"sin competencia")}${s.min?` · tu margen ahí: ${mg(s.min)}`:""}</div></div>
       <div class="stat-card"><div class="label">Precio del medio</div><div class="value">${s.mediana!=null?"$"+fmt(s.mediana):"—"}</div><div class="sub">máx ${s.max!=null?"$"+fmt(s.max):"—"}</div></div>
       <div class="stat-card"><div class="label">Vendedores</div><div class="value">${s.vendedores||0}</div><div class="sub">${s.full||0} con Full${s.se_fueron?` · ${s.se_fueron} ya no está(n)`:""}</div></div>
@@ -8108,6 +8112,64 @@ async function atnVerRespondidas(){
       <div class="atn-burbuja atn-mia">${esc(q.answer && q.answer.text || "")}</div>
       <div class="atn-sub">${esc(atnFechaHora(q.date_created))}${demora!=null?` · respondida en <strong style="color:${demora>60?"var(--orange)":"var(--green)"};">${atnMinTxt(demora)}</strong>`:""}</div></div>`;
   }).join("");
+}
+// 🏬 Mensaje automático para ventas con retiro en el local (orden de ML sin envío, pagada).
+// Lo manda el servidor (nexo-retiro-msg, cada 10 min) una sola vez por venta y solo si todavía no le escribiste al comprador.
+let _retCfg = null;
+async function retAbrir(){
+  let ov = document.getElementById("modalRetiro");
+  if(!ov){
+    ov = document.createElement("div"); ov.className = "overlay"; ov.id = "modalRetiro";
+    ov.innerHTML = `<div class="modal" style="max-width:720px;"><button type="button" class="modal-x" aria-label="Cerrar" onclick="document.getElementById('modalRetiro').classList.remove('show')">✕</button>
+      <h3>🏬 Mensaje automático de retiro</h3>
+      <p style="font-size:12px;color:var(--text-soft);margin:0 0 10px;">Cuando entra una venta pagada <b>sin envío</b> (el comprador retira en tu local), NEXO le manda este mensaje por la mensajería de MercadoLibre. Se revisa cada 10 minutos, se manda <b>una sola vez</b> por venta y <b>no se manda</b> si ya le escribiste vos.</p>
+      <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:8px;"><input type="checkbox" id="retActivo"> <b>Activado</b> en esta cuenta</label>
+      <div style="font-size:12px;font-weight:600;margin-bottom:4px;">Mensaje (máx. 350 caracteres · podés usar {producto})</div>
+      <textarea id="retTexto" rows="4" maxlength="350" style="width:100%;" oninput="document.getElementById('retCnt').textContent=this.value.length+'/350'"></textarea>
+      <div id="retCnt" style="font-size:11px;color:var(--text-soft);text-align:right;"></div>
+      <div style="font-size:12px;font-weight:600;margin:6px 0 4px;">No mandar para (palabras del título, SKU o MLA, separadas por coma)</div>
+      <input id="retExcluir" type="text" style="width:100%;" placeholder="Ej: Control Asistencia, MLA123456789">
+      <div class="admin-only modal-actions" style="margin-top:12px;"><button class="btn btn-ghost" onclick="document.getElementById('modalRetiro').classList.remove('show')">Cerrar</button><button class="btn btn-primary" onclick="retGuardar()">💾 Guardar</button></div>
+      <h4 style="margin:16px 0 6px;font-size:14px;">Últimas ventas con retiro</h4>
+      <div id="retHist" style="max-height:34vh;overflow:auto;font-size:12px;"></div></div>`;
+    ov.addEventListener("click", e=>{ if(e.target===ov) ov.classList.remove("show"); });
+    document.body.appendChild(ov);
+  }
+  ov.classList.add("show");
+  document.getElementById("retHist").innerHTML = "⏳ Cargando…";
+  try{
+    const [cfg, hist] = await Promise.all([
+      sbGet("nexo_retiro_config", "select=*&cliente_id=eq."+encodeURIComponent(clienteId)),
+      sbGet("nexo_retiro_enviados", "select=*&cliente_id=eq."+encodeURIComponent(clienteId)+"&order=enviado_at.desc&limit=40")
+    ]);
+    _retCfg = (cfg||[])[0] || null;
+    document.getElementById("retActivo").checked = !!(_retCfg && _retCfg.activo);
+    document.getElementById("retTexto").value = _retCfg ? (_retCfg.texto||"") : "Hola, gracias por tu compra. La podés retirar en nuestro local de lunes a viernes de 9 a 18 hs.";
+    document.getElementById("retExcluir").value = _retCfg ? (_retCfg.excluir||"") : "";
+    document.getElementById("retCnt").textContent = document.getElementById("retTexto").value.length+"/350";
+    const EST = {enviado:["✅ Enviado","badge-green"], ya_escrito:["✋ Ya le habías escrito","badge-blue"], excluida:["⏭️ Excluida","badge-orange"], error:["❌ Error","badge-red"]};
+    document.getElementById("retHist").innerHTML = (hist||[]).length ? `<table><thead><tr><th>Fecha</th><th>Venta</th><th>Comprador</th><th>Producto</th><th>Estado</th></tr></thead><tbody>${
+      hist.map(h=>{ const e = EST[h.estado]||[h.estado,""]; return `<tr><td>${new Date(h.enviado_at).toLocaleString("es-AR",{dateStyle:"short",timeStyle:"short"})}</td>
+        <td><a href="https://www.mercadolibre.com.ar/ventas/${encodeURIComponent(h.order_id||h.pack_id)}/detalle" target="_blank" rel="noopener">#${esc(h.order_id||h.pack_id)}</a></td>
+        <td>${esc(h.comprador||"")}</td><td>${esc((h.producto||"").slice(0,60))}</td><td><span class="badge ${e[1]}" title="${esc(h.detalle||"")}">${e[0]}</span></td></tr>`; }).join("")
+    }</tbody></table>` : `<div style="color:var(--text-soft);">Todavía no hubo ventas con retiro desde que se activó.</div>`;
+  }catch(e){ document.getElementById("retHist").innerHTML = `<span style="color:var(--red);">No se pudo cargar: ${esc(e.message||e)}</span>`; }
+}
+async function retGuardar(){
+  if(checkViewer("Mensaje automático de retiro")) return;
+  const activo = document.getElementById("retActivo").checked;
+  const texto = document.getElementById("retTexto").value.trim();
+  const excluir = document.getElementById("retExcluir").value.trim();
+  if(activo && !texto){ toast("Escribí el mensaje antes de activarlo.","err"); return; }
+  const fila = {cliente_id:clienteId, activo, texto, excluir, updated_at:new Date().toISOString()};
+  // Al activarlo, arranca desde ahora: no se les escribe a ventas viejas
+  if(activo && !(_retCfg && _retCfg.activo)) fila.desde = new Date().toISOString();
+  const r = await fetch(SB_URL+"/rest/v1/nexo_retiro_config?on_conflict=cliente_id", {method:"POST",
+    headers:{"apikey":SB_KEY,"Authorization":"Bearer "+sbAuth(),"Content-Type":"application/json","Prefer":"resolution=merge-duplicates,return=representation"},
+    body:JSON.stringify(fila)});
+  if(!r.ok){ toast("No se pudo guardar: "+(await r.text()).slice(0,150),"err",6000); return; }
+  _retCfg = (await r.json())[0] || fila;
+  toast(activo ? "✅ Mensaje automático de retiro activado." : "Mensaje automático de retiro desactivado.","ok");
 }
 function atnEditarRapidas(){
   if(checkViewer("Editar respuestas rápidas")) return;
@@ -9726,6 +9788,7 @@ async function nexoRefrescarPromosML(forzar){
     promoML = nuevo;
   }finally{ _promoCorriendo = false; }
   try{ const s=document.querySelector(".section.active"); if(s && s.id==="sec-analisis") renderAnalisis(); }catch(e){}
+  promoRefrescarVista();
   return Object.keys(nuevo).length;
 }
 // Precio de venta real de la publicación (incluye descuentos hechos desde ML: precio tachado y "% OFF")
@@ -9803,7 +9866,23 @@ function promoAvisoCambioPrecio(sku){
   const i = promoInfo(sku); if(!i || !i.activa) return "";
   return ` Está en la promoción "${i.activa.nombre}" (−${String(i.activa.pct??"").replace(".",",")}%): ML no deja cambiar el precio normal mientras dure. Sacalo primero de la promoción en la sección Promociones, cambiá el precio y volvé a sumarlo.`;
 }
-setInterval(()=>{ try{ const s=document.querySelector(".section.active"); if(s && s.id==="sec-analisis" && document.visibilityState==="visible") nexoRefrescarPromosML(false); }catch(e){} }, 60*1000);
+setInterval(()=>{ try{ if(document.visibilityState==="visible" && typeof clienteId!=="undefined" && clienteId) nexoRefrescarPromosML(false); }catch(e){} }, 60*1000);
+// 🏷️ Etiqueta corta de promoción para cualquier pantalla (Catálogo, Stock, Competencia, Simulador, Compatibilidades, Importar…)
+function promoMini(sku, opts){
+  const i = sku ? promoInfo(sku) || promoInfo(String(sku).toUpperCase()) : null;
+  const a = i && i.activa; if(!a || !(a.precio>0)) return "";
+  const sm = (opts&&opts.moneda) ? simMoneda(opts.moneda) : "$";
+  const tip = `En promoción: ${a.nombre}. El comprador paga ${sm}${fmt(a.precio)} (precio normal ${sm}${fmt(a.original)})${a.hasta?` hasta el ${promoFecha(a.hasta)}`:""}.`;
+  return `<span class="nx-promo-mini" title="${esc(tip)}" style="display:inline-block;font-size:10px;font-weight:700;padding:2px 6px;border-radius:10px;background:#fde8f1;color:#be185d;cursor:help;white-space:nowrap;${opts&&opts.bloque?"margin-top:3px;":"margin-left:4px;"}">🏷️ ${sm}${fmt(a.precio)}${a.pct!=null?` −${String(a.pct).replace(".",",")}%`:""}</span>`;
+}
+function promoRefrescarVista(){
+  try{
+    const s = document.querySelector(".section.active"), id = s ? s.id : "";
+    if(id==="sec-productos" && typeof renderProductos==="function") renderProductos();
+    else if(id==="sec-atencion" && typeof renderCompat==="function" && document.getElementById("atnPane-compat")?.offsetParent) renderCompat();
+    if(document.getElementById("modalCompetencia")?.classList.contains("show") && typeof compRender==="function") compRender();
+  }catch(e){}
+}
 // ================================================================
 // País de cada cliente (nexo_clientes.pais)
 // Define desde el arranque el sitio de MercadoLibre, la moneda local y qué dólar se usa:
@@ -10162,7 +10241,12 @@ function nxPrecioEquiv(p, a){
 }
 // Celda "Precio ML" del Catálogo
 function nxPrecioCelda(p){
-  if(!nxPrecioEnPub(p)) return "$"+fmt(p.precio);
+  const _pm = promoMini(p.sku, {bloque:true, moneda:p.precio_moneda});
+  if(!nxPrecioEnPub(p)) return "$"+fmt(p.precio)+(_pm?`<div>${_pm}</div>`:"");
+  if(_pm) return _nxPrecioCeldaExt(p)+`<div>${_pm}</div>`;
+  return _nxPrecioCeldaExt(p);
+}
+function _nxPrecioCeldaExt(p){
   const orig = precioOrig(p);
   return `<span title="Publicado en ${simMoneda(p.precio_moneda)} en MercadoLibre">${simMoneda(p.precio_moneda)} ${orig.toLocaleString("es-AR",{maximumFractionDigits:2})}</span><div style="font-size:10.5px;color:var(--text-soft);" title="Equivalente en moneda local con el dólar del día">≈ ${monedaTxt(null)}${fmt(p.precio)}</div>`;
 }
@@ -13600,7 +13684,7 @@ function abrirSimuladorPrecio(sku){
   if(!p) return;
   _simProductoActual=p;
   const feeReal=feesML[p.sku];
-  document.getElementById("simSkuNombre").textContent=p.sku+" — "+p.nombre;
+  document.getElementById("simSkuNombre").innerHTML=esc(p.sku+" — "+p.nombre)+promoMini(p.sku,{moneda:p.precio_moneda});
   document.getElementById("simDatosBase").innerHTML =
     `Costo: $${fmt(p.costo||0)} · Comisión: ${feeReal?'real ✓ ('+(feeReal.fee_pct||0).toFixed(1)+'% + $'+fmt(feeReal.fee_fixed||0)+' fijo)':'estimada 10% *'} · `+
     `Envío: ${feeReal?'$'+fmt(feeReal.shipping_cost||0)+' (real)':'$0 (sin sincronizar)'} · Impuesto+Percepción estimados: ${((appConfig.impuesto_pct||0)+(appConfig.percepcion_pct||0)).toFixed(1)}%`;
@@ -19669,6 +19753,26 @@ async function renderCompat(){
   const mismoTv = res.length>1 && res.every(g=>g.hits[0] && g.hits[0].modelo_norm===res[0].hits[0].modelo_norm);
   st.textContent = res.length>1 ? `${res.length} kits posibles.` : "";
   el.innerHTML = res.slice(0,6).map((g,i)=>compatCard(g, i, mismoTv ? res.map(x=>x.kit) : null)).join("");
+  compatDescuentos();
+}
+// Precio real de venta (con promoción) de cada publicación mostrada: /items/{id}/sale_price
+const _compatSP = {};
+async function compatDescuentos(){
+  const spans = [...document.querySelectorAll('[id^="compatDesc"]')].filter(x=>x.dataset.item);
+  await Promise.all(spans.map(async sp=>{
+    const id = sp.dataset.item;
+    let d = _compatSP[id];
+    if(!d || Date.now()-d.t > 5*60000){
+      const r = await mlGet("/items/"+encodeURIComponent(id)+"/sale_price?context=channel_marketplace");
+      d = _compatSP[id] = {t:Date.now(), ok:r.ok, data:r.data||{}};
+    }
+    if(!d.ok) return;
+    const a = Number(d.data.amount)||0, reg = Number(d.data.regular_amount)||0;
+    if(a && reg && a < reg){
+      const pct = Math.round((1-a/reg)*100);
+      sp.innerHTML = `<span class="badge badge-orange" title="Precio con promoción vigente en MercadoLibre (antes $ ${fmt(reg)})">🏷️ Con descuento: <strong>$ ${fmt(a)}</strong> (−${pct}%)</span>`;
+    } else sp.innerHTML = `<span style="color:var(--text-soft);font-size:12px;">sin descuento</span>`;
+  }));
 }
 function compatCard(g, i, varios){
   const k = g.kit, rows = compat.kits[k]||[], inf = compatHuman(rows[0]&&rows[0].info), p = compatPub(k);
@@ -19679,7 +19783,7 @@ function compatCard(g, i, varios){
   const v = varios || (alt.length && obs.some(o=>/PUEDE SER/i.test(o)) ? [k, ...alt] : null);
   const pubH = p ? `${p.item?`<a href="${esc(mlArticulo(p.item))}" target="_blank" rel="noopener" style="font-weight:600;color:inherit;text-decoration:underline;">🔗 ${esc(p.item)}</a>`:""}
       <span class="badge ${p.estado==="active"?"badge-green":"badge-red"}">${p.estado==="active"?"Activa":(p.estado==="paused"?"Pausada":esc(p.estado||"Sin publicar"))}</span>
-      <span>Stock <strong>${fmt(p.stock)}</strong></span><span>$ ${fmt(p.precio)}</span><span style="color:var(--text-soft);">${esc(p.sku)}</span>`
+      <span>Stock <strong>${fmt(p.stock)}</strong></span><span>$ ${fmt(p.precio)}</span><span id="compatDesc${i}" data-item="${esc(p.item||"")}"></span><span style="color:var(--text-soft);">${esc(p.sku)}</span>`
     : `<span class="badge badge-gray">Sin producto con SKU ${esc((rows[0]&&rows[0].sku)||"")}</span>`;
   return `<div class="atn-card compat-card">
     <div class="compat-grid"><div>
@@ -19773,7 +19877,7 @@ async function compatImportar(input){
   }catch(e){ toast("No se pudo leer el Excel: "+(e.message||e),"err",6000); }
 }
 
-const NEXO_VERSION = "v107";
+const NEXO_VERSION = "v108";
 const NEXO_SOPORTE_WA = "5491160123520";
 const NEXO_SOPORTE_MAIL = "gestion.nexo.soft@gmail.com"; // Número de WhatsApp de soporte, solo dígitos con código de país (ej. 5491112345678). Vacío = no se muestra.
 const AYUDA_MANUAL = [
