@@ -7337,6 +7337,22 @@ async function efRegistrar(){
   document.getElementById("confirmBtn").textContent = ya.length ? "Registrar igual" : "✅ Registrar";
   document.getElementById("modalConfirm").classList.add("show");
 }
+// 🧩 Combos que van o vuelven de Full: el combo no tiene stock propio en el depósito (es virtual, sale de sus
+// componentes). Al mandar N combos a Full se descuentan del depósito N × cada componente (Ajuste-, origen "Combo");
+// al retirarlos de Full vuelven (Ajuste+).
+async function nxComboMovComponentes(skuCombo, cant, fecha, motivo, signo){
+  const p = (productos||[]).find(x=>String(x.sku).toUpperCase()===String(skuCombo).toUpperCase());
+  if(!p || p.tipo!=="combo" || !(p.componentes||[]).length || !(cant>0)) return 0;
+  let n = 0;
+  for(const c of p.componentes){
+    const q = (Number(c.cantidad)||1) * cant; if(!(q>0)) continue;
+    const cp = (productos||[]).find(x=>String(x.sku).toUpperCase()===String(c.sku).toUpperCase());
+    const mov = {fecha, tipo: signo<0 ? "Ajuste-" : "Ajuste+", sku:c.sku, producto:cp?cp.nombre:c.sku, cantidad:q,
+      costo:cp?cp.costo:0, precio:0, obs:`${motivo} · combo ${p.sku} × ${cant}`, origen:"Combo"};
+    try{ const saved = await sbGuardar("movimiento", mov); movimientos.unshift(Object.assign({}, mov, saved||{})); n++; }catch(e){}
+  }
+  return n;
+}
 async function efRegistrarConfirmado(fecha, nro, sel){
   _efRegistrando = true; mostrarCargando(true);
   let ok = 0, warn = 0, uOk = 0;
@@ -7351,6 +7367,7 @@ async function efRegistrarConfirmado(fecha, nro, sel){
         const k = l.sku.toUpperCase();
         stockML[k] = (stockML[k]||0) + l.cant;
         await sbGuardar("stockml", {sku:k, cantidad:stockML[k]}).catch(()=>{});
+        await nxComboMovComponentes(l.sku, l.cant, fecha, "Armado para Envío a Full #"+nro, -1);
         ok++; uOk += l.cant;
       }catch(e){ warn++; }
     }
@@ -18516,6 +18533,7 @@ async function confirmarImportFullML(){
       const skuUp = l.sku.toUpperCase();
       stockML[skuUp] = (stockML[skuUp]||0) + l.unidades;
       await sbGuardar("stockml",{sku:skuUp, cantidad:stockML[skuUp]}).catch(()=>{});
+      await nxComboMovComponentes(l.sku, l.unidades, fecha, "Armado para Envío a Full"+(nroEnvio?" #"+nroEnvio:""), -1);
       ok++;
     }catch(e){ warn++; }
   }
@@ -20284,7 +20302,7 @@ async function compatImportar(input){
   }catch(e){ toast("No se pudo leer el Excel: "+(e.message||e),"err",6000); }
 }
 
-const NEXO_VERSION = "v114";
+const NEXO_VERSION = "v115";
 const NEXO_SOPORTE_WA = "5491160123520";
 const NEXO_SOPORTE_MAIL = "gestion.nexo.soft@gmail.com"; // Número de WhatsApp de soporte, solo dígitos con código de país (ej. 5491112345678). Vacío = no se muestra.
 const AYUDA_MANUAL = [
@@ -20588,7 +20606,8 @@ async function retConfirmarControl(){
         const p = retProd(l.sku);
         const mov = {fecha:new Date(Date.now()-3*3600000).toISOString().slice(0,10), tipo:"Retiro de Full", sku:l.sku, producto:p?p.nombre:(l.producto||l.sku), cantidad:q,
           costo:p?p.costo:0, precio:p?p.precio:0, obs:"Retiro de Full"+(r.nro?" #"+r.nro:"")+" · controlado"+(Number(l.danado)?` (${l.danado} dañada/s, no suman)`:""), origen:""};
-        try{ const saved = await sbGuardar("movimiento", mov); movimientos.unshift(Object.assign({}, mov, saved||{})); ok++; }catch(e){ err++; }
+        try{ const saved = await sbGuardar("movimiento", mov); movimientos.unshift(Object.assign({}, mov, saved||{})); ok++;
+          await nxComboMovComponentes(l.sku, q, mov.fecha, "Vuelve de Full"+(r.nro?" #"+r.nro:""), +1); }catch(e){ err++; }
       }
       if(err){ toast(`Se ingresaron ${ok} producto(s), pero ${err} fallaron. Revisá Movimientos antes de volver a confirmar.`,"err",8000); return; }
       const lista = retLista().map(x=>x.id===r.id ? Object.assign({}, r, {estado:"controlado", controlado_at:new Date().toISOString()}) : x);
