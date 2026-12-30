@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Club de beneficios</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--c:#2563eb;--tx:#0f172a;--mu:#64748b;--bd:#e2e8f0}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,system-ui,sans-serif;background:#f1f5f9;color:var(--tx);min-height:100vh}
+.wrap{max-width:460px;margin:0 auto;min-height:100vh;background:#fff;display:flex;flex-direction:column}
+.top{background:var(--c);color:#fff;padding:28px 22px 22px;text-align:center}
+.top .neg{font-weight:800;font-size:20px}
+.top .sub{opacity:.9;font-size:13px;margin-top:4px}
+.body{padding:22px;flex:1}
+h2{margin:0 0 6px;font-size:22px}
+p.lead{margin:0 0 16px;color:var(--mu);font-size:15px;line-height:1.5}
+label{display:block;font-size:13px;font-weight:600;color:var(--mu);margin:14px 0 6px}
+input[type=text],input[type=tel],input[type=email]{width:100%;padding:13px 14px;border:1px solid var(--bd);border-radius:12px;font:16px Inter}
+input:focus{outline:2px solid var(--c);border-color:transparent}
+.check{display:flex;gap:10px;align-items:flex-start;font-size:13px;color:#334155;margin-top:14px;line-height:1.4}
+.check input{margin-top:2px;width:18px;height:18px;accent-color:var(--c)}
+.btn{display:block;width:100%;background:var(--c);color:#fff;border:0;padding:15px;border-radius:12px;font:700 16px Inter;cursor:pointer;margin-top:18px}
+.btn:disabled{opacity:.6}
+.err{color:#dc2626;font-size:14px;margin-top:10px;min-height:18px}
+.big{font-size:64px;text-align:center;margin-top:10px}
+.center{text-align:center}
+.pts{font-size:56px;font-weight:800;color:var(--c);text-align:center;line-height:1;margin:14px 0 4px}
+.coupon{border:2px dashed var(--c);border-radius:14px;padding:14px;text-align:center;margin:12px 0}
+.coupon .v{font-size:30px;font-weight:800;color:var(--c)}
+.coupon .w{font-size:13px;color:var(--mu);margin-top:2px}
+.coupon .k{font-family:ui-monospace,monospace;font-size:20px;font-weight:700;letter-spacing:1px;margin-top:6px}
+.wa{display:flex;align-items:center;justify-content:center;gap:8px;background:#25d366;color:#fff;text-decoration:none;padding:15px;border-radius:12px;font-weight:700;margin-top:18px}
+.gbox{background:#f8fafc;border:1px solid var(--bd);border-radius:14px;padding:16px;margin-top:18px;text-align:center}
+.gbtn{display:inline-block;background:#fff;border:1px solid var(--bd);color:var(--tx);text-decoration:none;padding:11px 18px;border-radius:99px;font-weight:600;margin-top:10px}
+.foot{font-size:11px;color:var(--mu);text-align:center;padding:14px}
+.foot a{color:var(--mu)}
+.modal{position:fixed;inset:0;background:rgba(15,23,42,.6);display:none;align-items:center;justify-content:center;padding:18px}
+.modal.on{display:flex}
+.modal .box{background:#fff;border-radius:16px;padding:20px;max-width:420px;max-height:80vh;overflow:auto;font-size:13px;line-height:1.55}
+.loading{padding:60px 20px;text-align:center;color:var(--mu)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="neg" id="neg">Club de beneficios</div><div class="sub">Club de clientes</div></div>
+  <div class="body" id="body"><div class="loading">Cargando…</div></div>
+  <div class="foot">Tus datos se usan solo para este club. <a href="#" id="verpriv">Privacidad</a> · Nexo Software</div>
+</div>
+<div class="modal" id="modal"><div class="box">
+  <h3 style="margin-top:0">Privacidad de tus datos</h3>
+  <p>Al sumarte, <b id="pnom">el comercio</b> guarda tu nombre, celular y email para administrar tus puntos o cupones y, si lo aceptás, para enviarte novedades y ofertas.</p>
+  <p>Tus datos no se venden ni se comparten con terceros. Podés pedir en cualquier momento acceder, corregir o borrar tus datos escribiéndole directamente al comercio.</p>
+  <p>Cumplimos la Ley 25.326 de Protección de Datos Personales. La Agencia de Acceso a la Información Pública es el órgano de control de esa ley.</p>
+  <button class="btn" onclick="document.getElementById('modal').classList.remove('on')">Entendido</button>
+</div></div>
+<script>
+const SB_URL = "https://piqkwewxbjumyqwtmnxn.supabase.co";
+const SB_KEY = "sb_publishable_KVhJ93AWlJCgKD80wIonTw_56Dm0yHr";
+const qs = new URLSearchParams(location.search);
+const SLUG = (qs.get("s") || "").toLowerCase();
+const COD = (qs.get("c") || "").toUpperCase();
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let INFO = null;
+
+async function rpc(fn, args){
+  const r = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, {method:"POST", headers:{apikey:SB_KEY, Authorization:"Bearer "+SB_KEY, "Content-Type":"application/json"}, body:JSON.stringify(args)});
+  if(!r.ok) throw new Error("red");
+  const t = await r.text(); return t ? JSON.parse(t) : null;
+}
+function mensaje(icono, titulo, texto){
+  $("body").innerHTML = `<div class="big">${icono}</div><h2 class="center">${esc(titulo)}</h2><p class="lead center">${esc(texto)}</p>`;
+}
+function beneficioTexto(){
+  if(INFO.modo === "puntos") return `Te regalamos <b>${INFO.puntos} puntos</b> para tu próxima compra.`;
+  const p = [];
+  if(INFO.usa_ahora) p.push(`<b>${INFO.desc_ahora}% OFF</b> en esta compra`);
+  if(INFO.usa_proxima) p.push(`<b>${INFO.desc_proxima}% OFF</b> en tu próxima compra`);
+  return "Sumate y llevate " + (p.join(" + ") || "beneficios exclusivos") + ".";
+}
+function formulario(){
+  $("body").innerHTML = `<h2>${INFO.modo === "puntos" ? "¡Gracias por tu compra! 🎁" : "Sumate al club 🎁"}</h2>
+  <p class="lead">${beneficioTexto()} Completá tus datos para recibirlo.</p>
+  <form id="f" novalidate>
+    <label>Nombre y apellido</label><input type="text" id="n" autocomplete="name" maxlength="80">
+    <label>Celular</label><input type="tel" id="t" inputmode="tel" autocomplete="tel" placeholder="11 1234 5678">
+    <label>Email</label><input type="email" id="e" autocomplete="email" maxlength="120">
+    <label class="check"><input type="checkbox" id="ok"> <span>Acepto que <b>${esc(INFO.nombre)}</b> guarde mis datos para el club. <a href="#" class="vp">Ver privacidad</a></span></label>
+    <label class="check"><input type="checkbox" id="mk" checked> <span>Quiero recibir ofertas y novedades.</span></label>
+    <div class="err" id="err"></div>
+    <button class="btn" id="b">${INFO.modo === "puntos" ? "Sumar mis puntos" : "Obtener mi beneficio"}</button>
+  </form>`;
+  document.querySelectorAll(".vp").forEach(a => a.onclick = ev => { ev.preventDefault(); $("modal").classList.add("on"); });
+  $("f").onsubmit = enviar;
+}
+const ERRORES = {nombre:"Ingresá tu nombre y apellido.", celular:"Ingresá un celular válido, con código de área.", email:"Ingresá un email válido.",
+  consentimiento:"Tenés que aceptar para sumarte.", codigo_usado:"Este folleto ya fue usado.", codigo_invalido:"El código del folleto no es válido.",
+  ocupado:"Hay muchas personas registrándose. Probá en un minuto.", no_encontrado:"Este club no está disponible."};
+async function enviar(ev){
+  ev.preventDefault();
+  const n = $("n").value.trim(), t = $("t").value, e = $("e").value.trim();
+  if(n.length < 3) return $("err").textContent = ERRORES.nombre;
+  if(t.replace(/\D/g, "").length < 8) return $("err").textContent = ERRORES.celular;
+  if(!/^\S+@\S+\.\S+$/.test(e)) return $("err").textContent = ERRORES.email;
+  if(!$("ok").checked) return $("err").textContent = ERRORES.consentimiento;
+  $("b").disabled = true; $("b").textContent = "Enviando…"; $("err").textContent = "";
+  try{
+    const r = await rpc("nexo_club_registrar", {p_slug:SLUG, p_codigo:COD || null, p_nombre:n, p_celular:t, p_email:e, p_consiente:true, p_promos:$("mk").checked});
+    if(!r || !r.ok){ $("err").textContent = ERRORES[r && r.error] || "No pudimos registrarte. Probá de nuevo."; $("b").disabled = false; $("b").textContent = "Reintentar"; return; }
+    exito(r);
+  }catch(x){ $("err").textContent = "Sin conexión. Probá de nuevo."; $("b").disabled = false; $("b").textContent = "Reintentar"; }
+}
+function exito(r){
+  let h = `<div class="big">🎉</div><h2 class="center">¡Listo, ${esc(r.nombre)}!</h2>`;
+  if(INFO.modo === "puntos"){
+    h += `<p class="lead center">Sumaste</p><div class="pts">+${r.puntos_sumados}</div><p class="lead center">puntos para tu próxima compra en ${esc(INFO.nombre)}.<br>Tu saldo: <b>${r.puntos_total} puntos</b>.</p>`;
+  } else if(r.cupones && r.cupones.length){
+    h += `<p class="lead center">Mostrá estos códigos en caja:</p>` + r.cupones.map(k => `<div class="coupon"><div class="v">${k.porcentaje}% OFF</div><div class="w">${k.tipo === "ahora" ? "En esta compra (válido hoy)" : "En tu próxima compra · vence " + new Date(k.vence + "T12:00").toLocaleDateString("es-AR")}</div><div class="k">${esc(k.codigo)}</div></div>`).join("") + `<p class="lead center" style="font-size:13px">Sacale una captura a esta pantalla.</p>`;
+  } else {
+    h += `<p class="lead center">Ya eras parte del club. Tus cupones siguen vigentes en el comercio.</p>`;
+  }
+  if(r.whatsapp_url) h += `<a class="wa" href="${esc(r.whatsapp_url)}" target="_blank" rel="noopener">💬 Escribinos por WhatsApp</a>`;
+  if(r.google) h += `<div class="gbox"><b>¿Nos contás cómo te fue?</b><div style="font-size:13px;color:var(--mu);margin-top:4px">Tu opinión nos ayuda a mejorar. Es opcional: tu beneficio ya es tuyo, opines o no.</div><a class="gbtn" id="g" href="${esc(r.google)}" target="_blank" rel="noopener">⭐ Opinar en Google</a></div>`;
+  $("body").innerHTML = h;
+  const g = $("g"); if(g) g.onclick = () => { rpc("nexo_club_google_click", {p_slug:SLUG}).catch(()=>{}); };
+}
+async function iniciar(){
+  $("verpriv").onclick = ev => { ev.preventDefault(); $("modal").classList.add("on"); };
+  if(!SLUG) return mensaje("🔎", "Falta el código del club", "Escaneá de nuevo el QR del folleto o del cartel.");
+  try{ INFO = await rpc("nexo_club_info", {p_slug:SLUG, p_codigo:COD || null}); }
+  catch(e){ return mensaje("📶", "Sin conexión", "Revisá tu conexión y volvé a abrir el link."); }
+  if(!INFO || !INFO.ok) return mensaje("😕", "Club no disponible", "Este club no existe o está pausado.");
+  document.documentElement.style.setProperty("--c", INFO.color || "#2563eb");
+  $("neg").textContent = INFO.nombre; $("pnom").textContent = INFO.nombre; document.title = INFO.nombre + " · Club";
+  if(INFO.modo === "puntos"){
+    if(INFO.codigo_estado === "usado") return mensaje("✅", "Este folleto ya fue usado", "Cada folleto se puede usar una sola vez. Si creés que es un error, escribile al comercio.");
+    if(INFO.codigo_estado === "invalido" || INFO.codigo_estado === "sin_codigo") return mensaje("🔎", "Código no válido", "Escaneá de nuevo el QR de tu folleto.");
+  }
+  formulario();
+}
+iniciar();
+</script>
+</body>
+</html>

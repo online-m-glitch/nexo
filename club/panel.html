@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nexo Club · Panel</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<style>
+:root{--c:#2563eb;--bg:#f4f6fa;--tx:#0f172a;--mu:#64748b;--bd:#e2e8f0;--ok:#16a34a}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+header{background:#0f172a;color:#fff;padding:12px 20px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header h1{font-size:18px;margin:0;font-weight:800}
+header .cli{font-size:12px;color:#94a3b8}
+nav{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}
+nav button{background:transparent;border:0;color:#cbd5e1;padding:8px 12px;border-radius:8px;font:600 14px Inter;cursor:pointer}
+nav button.on{background:#1e293b;color:#fff}
+main{max-width:1100px;margin:0 auto;padding:20px}
+.view{display:none}.view.on{display:block}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media(max-width:820px){.grid{grid-template-columns:1fr}}
+.card{background:#fff;border:1px solid var(--bd);border-radius:14px;padding:18px;margin-bottom:16px}
+.card h2{margin:0 0 4px;font-size:17px}.sub{margin:0 0 12px;color:var(--mu);font-size:13px}
+label{display:block;font-size:12px;font-weight:600;color:var(--mu);margin:10px 0 4px}
+input,select,textarea{width:100%;padding:9px 11px;border:1px solid var(--bd);border-radius:8px;font:14px Inter}
+textarea{min-height:56px;resize:vertical}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.opt{display:flex;gap:8px;align-items:center;font-size:14px;margin:8px 0}.opt input{width:auto}
+.btn{background:var(--c);color:#fff;border:0;padding:10px 16px;border-radius:9px;font:600 14px Inter;cursor:pointer}
+.btn.sec{background:#e2e8f0;color:var(--tx)}.btn.ok{background:var(--ok)}.btn.sm{padding:6px 10px;font-size:12px}
+.btn:disabled{opacity:.6}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+@media(max-width:700px){.kpis{grid-template-columns:repeat(2,1fr)}}
+.kpi{background:#fff;border:1px solid var(--bd);border-radius:12px;padding:14px}
+.kpi .v{font-size:26px;font-weight:800}.kpi .l{font-size:12px;color:var(--mu)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--bd);vertical-align:middle}
+th{font-size:11px;color:var(--mu);text-transform:uppercase;letter-spacing:.4px}
+.pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;background:#dcfce7;color:#166534}
+.pill.no{background:#f1f5f9;color:#64748b}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 18px;border-radius:10px;font-size:14px;opacity:0;transition:.3s;pointer-events:none;z-index:9}
+.toast.on{opacity:1}
+.note{font-size:12px;color:var(--mu);background:#fffbeb;border:1px solid #fde68a;padding:10px;border-radius:8px;margin-top:12px}
+.res{margin-top:12px;padding:14px;border-radius:10px;font-weight:600}
+.res.ok{background:#dcfce7;color:#166534}.res.mal{background:#fee2e2;color:#991b1b}
+#login{max-width:380px;margin:80px auto}
+.mono{font-family:ui-monospace,monospace}
+.preview{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.preview img{border:1px solid var(--bd);border-radius:8px}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Nexo Club</h1><div class="cli" id="cliNom"></div></div>
+  <nav id="nav" style="display:none">
+    <button data-v="config" class="on">Configurar</button>
+    <button data-v="mat">Materiales</button>
+    <button data-v="socios">Clientes</button>
+    <button data-v="caja">Validar en caja</button>
+    <button data-v="salir">Salir</button>
+  </nav>
+</header>
+<main>
+<section id="login" class="card" style="display:none">
+  <h2>Entrar</h2><p class="sub">Usá tu usuario de NEXO.</p>
+  <form id="flogin"><label>Email</label><input id="lemail" type="email" autocomplete="email"><label>Clave</label><input id="lpass" type="password" autocomplete="current-password">
+  <div class="err" id="lerr" style="color:#dc2626;font-size:13px;margin-top:8px"></div><button class="btn" style="width:100%;margin-top:12px">Entrar</button></form>
+</section>
+
+<section class="view" id="v-config">
+  <div class="grid">
+    <div class="card">
+      <h2>Tu club</h2><p class="sub">Esto ve tu cliente al escanear el QR.</p>
+      <label>Tipo de club</label>
+      <select id="c-modo"><option value="puntos">Nexo Puntos · folleto con QR en tus envíos</option><option value="club">Club Local · cartel con QR en el mostrador</option></select>
+      <label>Nombre del negocio</label><input id="c-nom" maxlength="60">
+      <label>Dirección del club (solo letras, números y guiones)</label><input id="c-slug" maxlength="40" placeholder="mi-negocio">
+      <div class="two"><div><label>Color</label><input id="c-col" type="color" style="height:40px;padding:3px"></div>
+      <div><label>WhatsApp (con 549 adelante)</label><input id="c-wa" placeholder="5491122334455"></div></div>
+      <div id="box-puntos">
+        <label>Puntos de regalo por folleto</label><input id="c-pts" type="number" min="1">
+        <label>Texto del folleto</label><textarea id="c-txt" maxlength="160"></textarea>
+        <label>Mensaje de WhatsApp ({nombre}, {codigo}, {puntos})</label><input id="c-wamsg" maxlength="200">
+      </div>
+      <div id="box-club">
+        <label class="opt"><input type="checkbox" id="c-ua"> Descuento en esta compra</label>
+        <label class="opt"><input type="checkbox" id="c-up"> Descuento en la próxima compra</label>
+        <div class="two"><div><label>% esta compra</label><input id="c-da" type="number" min="1" max="90"></div><div><label>% próxima compra</label><input id="c-dp" type="number" min="1" max="90"></div></div>
+        <label>Días de validez del cupón de próxima compra</label><input id="c-dias" type="number" min="1" max="365">
+        <label>Link para opinar en Google (de tu Perfil de Empresa)</label><input id="c-g" placeholder="https://g.page/r/.../review">
+        <label class="opt"><input type="checkbox" id="c-gon"> Invitar a opinar en Google (opcional para el cliente)</label>
+      </div>
+      <label class="opt"><input type="checkbox" id="c-act"> Club activo</label>
+      <div class="row" style="margin-top:12px"><button class="btn" id="c-save">Guardar</button></div>
+    </div>
+    <div class="card">
+      <h2>Link de tu club</h2><p class="sub">El QR lleva a esta página.</p>
+      <div class="preview"><img id="qrprev" width="140" height="140" alt="QR"><div><div class="mono" id="link" style="font-size:12px;word-break:break-all"></div>
+      <div class="row" style="margin-top:8px"><a class="btn sec sm" id="abrir" target="_blank" rel="noopener">Abrir</a><button class="btn sec sm" id="copiar">Copiar link</button></div></div></div>
+      <div class="note">En modo Nexo Puntos cada folleto lleva un código único que se usa una sola vez; el link de arriba sin código no sirve para registrarse. Generá los folletos en <b>Materiales</b>.</div>
+      <div class="note" style="background:#f0fdf4;border-color:#bbf7d0">En Club Local el beneficio es por sumarse al club, nunca por opinar: así cumple con las políticas de Google.</div>
+    </div>
+  </div>
+</section>
+
+<section class="view" id="v-mat">
+  <div class="card" id="mat-puntos">
+    <h2>Folletos con QR</h2><p class="sub">Cada folleto tiene un código único. Imprimilos y poné uno en cada paquete.</p>
+    <div class="row"><div><label>Cantidad</label><input id="m-n" type="number" value="20" min="1" max="500" style="width:110px"></div>
+    <div><label>Formato</label><select id="m-fmt" style="width:220px"><option value="a4">4 por hoja A4</option><option value="10x15">10×15 (1 por hoja)</option></select></div>
+    <div><label>&nbsp;</label><button class="btn" id="m-gen">Generar PDF</button></div></div>
+    <div class="note">Los códigos quedan guardados: si perdés el PDF, los folletos que ya imprimiste siguen funcionando.</div>
+    <h3 style="font-size:14px;margin:18px 0 6px">Últimos lotes</h3><div id="lotes" style="font-size:13px;color:var(--mu)"></div>
+  </div>
+  <div class="card" id="mat-club">
+    <h2>Cartel para el mostrador</h2><p class="sub">Un solo QR para todo el local.</p>
+    <div class="row"><select id="m-cfmt" style="width:220px"><option value="a5">Cartel A5 (mesa)</option><option value="a4">Cartel A4</option></select><button class="btn" id="m-cartel">Descargar PDF</button></div>
+  </div>
+</section>
+
+<section class="view" id="v-socios">
+  <div class="kpis">
+    <div class="kpi"><div class="v" id="k1">0</div><div class="l">Clientes</div></div>
+    <div class="kpi"><div class="v" id="k2">0</div><div class="l" id="k2l">Puntos vigentes</div></div>
+    <div class="kpi"><div class="v" id="k3">0</div><div class="l" id="k3l">Folletos usados</div></div>
+    <div class="kpi"><div class="v" id="k4">0</div><div class="l">Aceptan promos</div></div>
+  </div>
+  <div class="card">
+    <div class="row" style="justify-content:space-between"><div><h2>Clientes</h2><p class="sub" style="margin:0">Tu base propia.</p></div>
+    <div class="row"><input id="s-q" placeholder="Buscar…" style="width:200px"><button class="btn sec sm" id="s-csv">Descargar CSV</button></div></div>
+    <div style="overflow:auto;margin-top:10px"><table><thead><tr><th>Nombre</th><th>Celular</th><th>Email</th><th>Alta</th><th id="th-pts">Puntos</th><th>Promos</th><th></th></tr></thead><tbody id="s-body"></tbody></table></div>
+  </div>
+</section>
+
+<section class="view" id="v-caja">
+  <div class="grid">
+    <div class="card"><h2>Validar cupón</h2><p class="sub">Escribí el código que te muestra el cliente (HOY-… o PROX-…).</p>
+      <div class="row"><input id="v-cod" class="mono" placeholder="PROX-ABC12" style="text-transform:uppercase;flex:1"><button class="btn" id="v-btn">Validar</button></div><div id="v-res"></div></div>
+    <div class="card"><h2>Canjear puntos</h2><p class="sub">Buscá al cliente por celular.</p>
+      <div class="row"><input id="p-cel" placeholder="Celular" style="flex:1"><button class="btn sec" id="p-buscar">Buscar</button></div><div id="p-res"></div></div>
+  </div>
+</section>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+const SB_URL = "https://piqkwewxbjumyqwtmnxn.supabase.co";
+const SB_KEY = "sb_publishable_KVhJ93AWlJCgKD80wIonTw_56Dm0yHr";
+const SESION_KEY = "nexo_sesion";
+const BASE = location.origin + location.pathname.replace(/[^/]*$/, "");
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let sesion = null, CLI = null, CFG = null, SOCIOS = [];
+
+function toast(m){ const t = $("toast"); t.textContent = m; t.classList.add("on"); setTimeout(() => t.classList.remove("on"), 2600); }
+function guardarSesion(s){ sesion = s; try{ s ? localStorage.setItem(SESION_KEY, JSON.stringify(s)) : localStorage.removeItem(SESION_KEY); }catch(e){} }
+function sesionDe(d){ return {access_token:d.access_token, refresh_token:d.refresh_token, expires_at:d.expires_at ? d.expires_at*1000 : Date.now()+(d.expires_in||3600)*1000, email:d.user&&d.user.email||"", rol:d.user&&d.user.app_metadata&&d.user.app_metadata.role||""}; }
+async function auth(grant, body){ const r = await fetch(`${SB_URL}/auth/v1/token?grant_type=${grant}`, {method:"POST", headers:{apikey:SB_KEY,"Content-Type":"application/json"}, body:JSON.stringify(body)}); return {ok:r.ok, d:await r.json().catch(()=>({}))}; }
+async function renovar(){
+  try{ const g = JSON.parse(localStorage.getItem(SESION_KEY) || "null"); if(g && g.expires_at - Date.now() > 120000){ sesion = g; return true; } }catch(e){}
+  if(!sesion || !sesion.refresh_token) return false;
+  const {ok, d} = await auth("refresh_token", {refresh_token:sesion.refresh_token}); if(!ok) return false; guardarSesion(sesionDe(d)); return true;
+}
+async function api(path, opt = {}){
+  if(sesion && sesion.expires_at - Date.now() < 120000) await renovar();
+  const h = Object.assign({apikey:SB_KEY, Authorization:"Bearer "+(sesion ? sesion.access_token : SB_KEY), "Content-Type":"application/json"}, opt.headers || {});
+  let r = await fetch(SB_URL + "/rest/v1/" + path, Object.assign({}, opt, {headers:h}));
+  if(r.status === 401 && await renovar()){ h.Authorization = "Bearer " + sesion.access_token; r = await fetch(SB_URL + "/rest/v1/" + path, Object.assign({}, opt, {headers:h})); }
+  const t = await r.text(); const d = t ? JSON.parse(t) : null;
+  if(!r.ok) throw new Error((d && (d.message || d.hint)) || ("Error " + r.status));
+  return d;
+}
+const rpc = (fn, args) => api("rpc/" + fn, {method:"POST", body:JSON.stringify(args || {})});
+
+// ---------- login ----------
+$("flogin").onsubmit = async ev => {
+  ev.preventDefault(); $("lerr").textContent = "";
+  const {ok, d} = await auth("password", {email:$("lemail").value.trim(), password:$("lpass").value});
+  if(!ok) return $("lerr").textContent = "Email o clave incorrectos.";
+  guardarSesion(sesionDe(d)); iniciar();
+};
+document.querySelectorAll("#nav button").forEach(b => b.onclick = () => {
+  if(b.dataset.v === "salir"){ guardarSesion(null); location.reload(); return; }
+  document.querySelectorAll("#nav button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".view").forEach(s => s.classList.toggle("on", s.id === "v-" + b.dataset.v));
+  if(b.dataset.v === "socios") cargarSocios();
+  if(b.dataset.v === "mat") cargarLotes();
+});
+
+// ---------- config ----------
+const slugify = s => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+function linkClub(cod){ return BASE + "?s=" + encodeURIComponent(CFG ? CFG.slug : "") + (cod ? "&c=" + encodeURIComponent(cod) : ""); }
+function qrData(text, cell){ const q = qrcode(0, "M"); q.addData(text); q.make(); return q.createDataURL(cell || 6, 2); }
+function pintarModo(){ const m = $("c-modo").value; $("box-puntos").style.display = m === "puntos" ? "" : "none"; $("box-club").style.display = m === "club" ? "" : "none";
+  $("mat-puntos").style.display = m === "puntos" ? "" : "none"; $("mat-club").style.display = m === "club" ? "" : "none"; }
+$("c-modo").onchange = pintarModo;
+$("c-nom").oninput = () => { if(!CFG) $("c-slug").value = slugify($("c-nom").value); };
+function llenar(){
+  const c = CFG || {modo:"puntos", nombre_publico:CLI.nombre || "", slug:slugify(CLI.nombre || ""), color:"#2563eb", whatsapp:"", puntos_regalo:100,
+    texto_folleto:"Sumá tus puntos y usalos en tu próxima compra.", wa_mensaje:"Hola! Soy {nombre}, me registré con el código {codigo}.",
+    usa_ahora:true, desc_ahora:10, usa_proxima:true, desc_proxima:15, dias_validez:30, google_url:"", google_on:false, activo:true};
+  $("c-modo").value = c.modo; $("c-nom").value = c.nombre_publico; $("c-slug").value = c.slug; $("c-col").value = c.color; $("c-wa").value = c.whatsapp || "";
+  $("c-pts").value = c.puntos_regalo; $("c-txt").value = c.texto_folleto || ""; $("c-wamsg").value = c.wa_mensaje || "";
+  $("c-ua").checked = c.usa_ahora; $("c-da").value = c.desc_ahora; $("c-up").checked = c.usa_proxima; $("c-dp").value = c.desc_proxima; $("c-dias").value = c.dias_validez;
+  $("c-g").value = c.google_url || ""; $("c-gon").checked = c.google_on; $("c-act").checked = c.activo;
+  document.documentElement.style.setProperty("--c", c.color); pintarModo(); pintarLink();
+}
+function pintarLink(){
+  if(!CFG){ $("link").textContent = "Guardá la configuración para obtener tu link."; $("qrprev").removeAttribute("src"); return; }
+  const l = linkClub(); $("link").textContent = l; $("abrir").href = l; $("qrprev").src = qrData(l, 4);
+}
+$("copiar").onclick = async () => { try{ await navigator.clipboard.writeText(linkClub()); toast("Link copiado"); }catch(e){ toast("No se pudo copiar"); } };
+$("c-save").onclick = async () => {
+  const slug = slugify($("c-slug").value);
+  if(slug.length < 3) return toast("La dirección del club necesita al menos 3 letras");
+  if(!$("c-nom").value.trim()) return toast("Poné el nombre del negocio");
+  if($("c-modo").value === "club" && !$("c-ua").checked && !$("c-up").checked) return toast("Elegí al menos un descuento");
+  const row = {cliente_id:CLI.id, slug, modo:$("c-modo").value, nombre_publico:$("c-nom").value.trim(), color:$("c-col").value, whatsapp:$("c-wa").value.replace(/\D/g, "") || null,
+    puntos_regalo:+$("c-pts").value || 100, texto_folleto:$("c-txt").value.trim(), wa_mensaje:$("c-wamsg").value.trim(),
+    usa_ahora:$("c-ua").checked, desc_ahora:+$("c-da").value || 10, usa_proxima:$("c-up").checked, desc_proxima:+$("c-dp").value || 15,
+    dias_validez:+$("c-dias").value || 30, google_url:$("c-g").value.trim() || null, google_on:$("c-gon").checked, activo:$("c-act").checked, updated_at:new Date().toISOString()};
+  $("c-save").disabled = true;
+  try{
+    const d = await api("nexo_club_config?on_conflict=cliente_id", {method:"POST", headers:{Prefer:"resolution=merge-duplicates,return=representation"}, body:JSON.stringify(row)});
+    CFG = d[0]; llenar(); toast("Guardado ✓");
+  }catch(e){ toast(/duplicate|unique/i.test(e.message) ? "Esa dirección ya la usa otro comercio, elegí otra" : "No se pudo guardar: " + e.message); }
+  $("c-save").disabled = false;
+};
+
+// ---------- PDFs ----------
+function hexRgb(h){ h = h.replace("#", ""); return [parseInt(h.slice(0,2),16), parseInt(h.slice(2,4),16), parseInt(h.slice(4,6),16)]; }
+function dibujarFolleto(doc, x, y, w, h, cod){
+  const [r,g,b] = hexRgb(CFG.color), cx = x + w/2;
+  doc.setDrawColor(200); doc.setLineDashPattern([1.5,1.5],0); doc.rect(x, y, w, h); doc.setLineDashPattern([],0);
+  doc.setFillColor(r,g,b); doc.rect(x, y, w, h*0.36, "F");
+  doc.setTextColor(255); doc.setFont("helvetica","bold"); doc.setFontSize(w*0.09); doc.text(CFG.nombre_publico.toUpperCase().slice(0,28), cx, y + h*0.07, {align:"center"});
+  doc.setFont("helvetica","normal"); doc.setFontSize(w*0.1); doc.text("¡Gracias por tu compra! Te regalamos", cx, y + h*0.13, {align:"center", maxWidth:w*0.9});
+  doc.setFont("helvetica","bold"); doc.setFontSize(w*0.5); doc.text(String(CFG.puntos_regalo), cx, y + h*0.27, {align:"center"});
+  doc.setFontSize(w*0.11); doc.text("PUNTOS", cx, y + h*0.335, {align:"center"});
+  const q = w*0.52; doc.addImage(qrData(linkClub(cod), 8), "PNG", cx - q/2, y + h*0.4, q, q);
+  doc.setTextColor(15,23,42); doc.setFontSize(w*0.12); doc.text("Escaneá y sumalos", cx, y + h*0.4 + q + h*0.06, {align:"center"});
+  doc.setFont("helvetica","normal"); doc.setFontSize(w*0.075); doc.setTextColor(100,116,139);
+  doc.text((CFG.texto_folleto || "").slice(0,120), cx, y + h*0.4 + q + h*0.105, {align:"center", maxWidth:w*0.85});
+  doc.setFont("courier","bold"); doc.setFontSize(w*0.08); doc.setTextColor(15,23,42); doc.text("Código: " + cod, cx, y + h - h*0.03, {align:"center"});
+}
+$("m-gen").onclick = async () => {
+  if(!CFG) return toast("Primero guardá la configuración");
+  if(CFG.modo !== "puntos") return toast("Los folletos son para el modo Nexo Puntos");
+  const n = Math.min(500, Math.max(1, +$("m-n").value || 1)); const lote = "Lote " + new Date().toLocaleString("es-AR");
+  $("m-gen").disabled = true; $("m-gen").textContent = "Generando…";
+  try{
+    const cods = (await rpc("nexo_club_generar_codigos", {p_cantidad:n, p_lote:lote})).map(x => typeof x === "string" ? x : Object.values(x)[0]);
+    const { jsPDF } = window.jspdf; let doc;
+    if($("m-fmt").value === "10x15"){
+      doc = new jsPDF({unit:"mm", format:[100,150]});
+      cods.forEach((k,i) => { if(i) doc.addPage([100,150]); dibujarFolleto(doc, 0, 0, 100, 150, k); });
+    } else {
+      doc = new jsPDF({unit:"mm", format:"a4"}); const W = 100, H = 145, mx = 5, my = 3.5;
+      cods.forEach((k,i) => { if(i && i % 4 === 0) doc.addPage(); const p = i % 4; dibujarFolleto(doc, mx + (p % 2)*W, my + Math.floor(p/2)*H, W, H, k); });
+    }
+    doc.save(`folletos-${CFG.slug}-${n}.pdf`); toast(`${n} folletos generados ✓`); cargarLotes();
+  }catch(e){ toast("No se pudo generar: " + e.message); }
+  $("m-gen").disabled = false; $("m-gen").textContent = "Generar PDF";
+};
+async function cargarLotes(){
+  if(!CFG || CFG.modo !== "puntos"){ $("lotes").textContent = ""; return; }
+  try{
+    const d = await api("nexo_club_codigos?select=lote,usado_at&order=created_at.desc&limit=5000");
+    const m = {}; d.forEach(r => { const k = r.lote || "Sin lote"; m[k] = m[k] || {t:0,u:0}; m[k].t++; if(r.usado_at) m[k].u++; });
+    const ks = Object.keys(m).slice(0, 8);
+    $("lotes").innerHTML = ks.length ? ks.map(k => `${esc(k)}: <b>${m[k].u}</b> de ${m[k].t} usados`).join("<br>") : "Todavía no generaste folletos.";
+  }catch(e){ $("lotes").textContent = "No se pudieron cargar los lotes."; }
+}
+$("m-cartel").onclick = () => {
+  if(!CFG) return toast("Primero guardá la configuración");
+  const { jsPDF } = window.jspdf; const a5 = $("m-cfmt").value === "a5";
+  const doc = new jsPDF({unit:"mm", format:a5 ? "a5" : "a4"}); const W = a5 ? 148 : 210, H = a5 ? 210 : 297, cx = W/2, [r,g,b] = hexRgb(CFG.color);
+  doc.setFillColor(r,g,b); doc.rect(0, 0, W, H*0.36, "F"); doc.setTextColor(255);
+  doc.setFont("helvetica","bold"); doc.setFontSize(W*0.1); doc.text(CFG.nombre_publico.toUpperCase().slice(0,26), cx, H*0.08, {align:"center"});
+  doc.setFontSize(W*0.2); doc.text("Sumate a", cx, H*0.18, {align:"center"}); doc.text("nuestro club", cx, H*0.26, {align:"center"});
+  const p = []; if(CFG.usa_ahora) p.push(CFG.desc_ahora + "% OFF hoy"); if(CFG.usa_proxima) p.push(CFG.desc_proxima + "% en tu próxima compra");
+  doc.setFont("helvetica","normal"); doc.setFontSize(W*0.085); doc.text(p.join(" + "), cx, H*0.33, {align:"center", maxWidth:W*0.9});
+  const q = W*0.58; doc.addImage(qrData(linkClub(), 10), "PNG", cx - q/2, H*0.41, q, q);
+  doc.setTextColor(15,23,42); doc.setFont("helvetica","bold"); doc.setFontSize(W*0.12); doc.text("Escaneá y registrate", cx, H*0.41 + q + H*0.07, {align:"center"});
+  doc.setFont("helvetica","normal"); doc.setFontSize(W*0.06); doc.setTextColor(100,116,139);
+  doc.text("Beneficio por registro. Un cupón por persona. Válido presentando el código en caja.", cx, H - H*0.04, {align:"center", maxWidth:W*0.9});
+  doc.save(`cartel-${CFG.slug}.pdf`);
+};
+
+// ---------- socios ----------
+async function cargarSocios(){
+  try{
+    SOCIOS = await api("nexo_club_socios?select=id,nombre,celular,email,puntos,acepta_promos,created_at&order=created_at.desc&limit=5000");
+    const puntos = !CFG || CFG.modo === "puntos";
+    $("th-pts").textContent = puntos ? "Puntos" : "Origen";
+    $("k1").textContent = SOCIOS.length; $("k4").textContent = SOCIOS.filter(s => s.acepta_promos).length;
+    if(puntos){
+      $("k2l").textContent = "Puntos vigentes"; $("k2").textContent = SOCIOS.reduce((a,s) => a + s.puntos, 0);
+      const c = await api("nexo_club_codigos?select=usado_at&limit=10000"); $("k3l").textContent = "Folletos usados";
+      $("k3").textContent = c.length ? Math.round(c.filter(x => x.usado_at).length / c.length * 100) + "%" : "0%";
+    } else {
+      const k = await api("nexo_club_cupones?select=usado_at&limit=10000");
+      $("k2l").textContent = "Cupones activos"; $("k2").textContent = k.filter(x => !x.usado_at).length;
+      $("k3l").textContent = "Abrieron Google"; $("k3").textContent = CFG.google_clicks || 0;
+    }
+    pintarSocios();
+  }catch(e){ toast("No se pudieron cargar los clientes: " + e.message); }
+}
+function pintarSocios(){
+  const q = $("s-q").value.toLowerCase(); const puntos = !CFG || CFG.modo === "puntos";
+  const rows = SOCIOS.filter(s => (s.nombre + s.celular + (s.email || "")).toLowerCase().includes(q));
+  $("s-body").innerHTML = rows.length ? rows.map(s => `<tr><td><b>${esc(s.nombre)}</b></td><td>${esc(s.celular)}</td><td>${esc(s.email)}</td><td>${new Date(s.created_at).toLocaleDateString("es-AR")}</td>
+    <td>${puntos ? "<b>" + s.puntos + "</b>" : "Club"}</td><td>${s.acepta_promos ? '<span class="pill">Sí</span>' : '<span class="pill no">No</span>'}</td>
+    <td><a class="btn ok sm" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${s.celular.startsWith("54") ? s.celular : "549" + s.celular}">WhatsApp</a></td></tr>`).join("")
+    : `<tr><td colspan="7" style="text-align:center;color:var(--mu);padding:30px">Todavía no hay clientes</td></tr>`;
+}
+$("s-q").oninput = pintarSocios;
+$("s-csv").onclick = () => {
+  const csv = "nombre,celular,email,alta,puntos,acepta_promos\n" + SOCIOS.map(s => [s.nombre, s.celular, s.email || "", s.created_at.slice(0,10), s.puntos, s.acepta_promos ? "si" : "no"].map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], {type:"text/csv"})); a.download = `clientes-${CFG ? CFG.slug : "club"}.csv`; a.click();
+};
+
+// ---------- caja ----------
+$("v-btn").onclick = async () => {
+  const k = $("v-cod").value.trim(); if(!k) return;
+  try{
+    const r = await rpc("nexo_club_usar_cupon", {p_codigo:k});
+    const M = {no_existe:"Ese código no existe.", usado:"Ya fue usado" + (r.usado_at ? " el " + new Date(r.usado_at).toLocaleString("es-AR") : "") + ".", vencido:"Está vencido."};
+    $("v-res").innerHTML = r.ok ? `<div class="res ok">✅ Válido: ${r.porcentaje}% OFF ${r.tipo === "ahora" ? "en esta compra" : "(próxima compra)"} · ${esc(r.socio)}. Quedó marcado como usado.</div>`
+      : `<div class="res mal">❌ ${M[r.error] || "No válido."}${r.socio ? " · " + esc(r.socio) : ""}</div>`;
+    if(r.ok) $("v-cod").value = "";
+  }catch(e){ $("v-res").innerHTML = `<div class="res mal">${esc(e.message)}</div>`; }
+};
+$("p-buscar").onclick = async () => {
+  const cel = $("p-cel").value.replace(/\D/g, ""); if(cel.length < 6) return toast("Escribí el celular");
+  try{
+    const d = await api(`nexo_club_socios?select=id,nombre,celular,puntos&celular=like.*${cel}*&limit=5`);
+    $("p-res").innerHTML = d.length ? d.map(s => `<div class="res" style="background:#f8fafc;color:var(--tx)"><b>${esc(s.nombre)}</b> · ${esc(s.celular)} · <b>${s.puntos} puntos</b>
+      <div class="row" style="margin-top:8px"><input type="number" min="1" max="${s.puntos}" value="${Math.min(s.puntos, 100)}" id="cj-${s.id}" style="width:100px"><button class="btn ok sm" data-id="${s.id}">Canjear</button></div></div>`).join("")
+      : `<div class="res mal">No hay clientes con ese celular.</div>`;
+    $("p-res").querySelectorAll("[data-id]").forEach(b => b.onclick = async () => {
+      const n = +$("cj-" + b.dataset.id).value; if(!(n > 0)) return;
+      try{ const saldo = await rpc("nexo_club_canjear", {p_socio:b.dataset.id, p_puntos:n, p_nota:"Canje en panel"}); toast(`Canjeados ${n} puntos. Saldo: ${saldo}`); $("p-buscar").click(); }
+      catch(e){ toast(e.message); }
+    });
+  }catch(e){ toast(e.message); }
+};
+
+// ---------- inicio ----------
+async function iniciar(){
+  try{ sesion = JSON.parse(localStorage.getItem(SESION_KEY) || "null"); }catch(e){ sesion = null; }
+  if(sesion && sesion.expires_at - Date.now() < 120000 && !(await renovar())) sesion = null;
+  if(!sesion){ $("login").style.display = ""; return; }
+  try{
+    const id = await rpc("nexo_cliente_actual", {});
+    if(!id){ guardarSesion(null); $("login").style.display = ""; $("lerr").textContent = "Tu usuario no tiene un cliente de NEXO asignado."; return; }
+    const cl = await api(`nexo_clientes?select=id,nombre&id=eq.${id}`); CLI = cl[0] || {id, nombre:""};
+    const c = await api("nexo_club_config?select=*&cliente_id=eq." + id); CFG = c[0] || null;
+  }catch(e){ guardarSesion(null); $("login").style.display = ""; $("lerr").textContent = "Sesión vencida, entrá de nuevo."; return; }
+  $("login").style.display = "none"; $("nav").style.display = ""; $("cliNom").textContent = CLI.nombre + " · " + (sesion.email || "");
+  $("v-config").classList.add("on"); llenar();
+}
+iniciar();
+</script>
+</body>
+</html>
