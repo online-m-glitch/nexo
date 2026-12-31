@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nexo Club · Panel</title><!-- v1.0.1 -->
+<title>Nexo Club · Panel</title><!-- v1.1.0 -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
@@ -41,6 +41,11 @@ th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--bd);vertical
 th{font-size:11px;color:var(--mu);text-transform:uppercase;letter-spacing:.4px}
 .pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;background:#dcfce7;color:#166534}
 .pill.no{background:#f1f5f9;color:#64748b}
+.cup{display:flex;align-items:center;gap:6px;margin:2px 0;white-space:nowrap}
+.cup .k{font-family:ui-monospace,monospace;font-size:12px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:2px 7px;border-radius:6px}
+.cup.off .k{background:#f1f5f9;color:#94a3b8;text-decoration:line-through}
+.cup small{color:var(--mu);font-size:11px}
+#qrprev:not([src]){display:none}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 18px;border-radius:10px;font-size:14px;opacity:0;transition:.3s;pointer-events:none;z-index:9}
 .toast.on{opacity:1}
 .note{font-size:12px;color:var(--mu);background:#fffbeb;border:1px solid #fde68a;padding:10px;border-radius:8px;margin-top:12px}
@@ -131,7 +136,7 @@ th{font-size:11px;color:var(--mu);text-transform:uppercase;letter-spacing:.4px}
   <div class="card">
     <div class="row" style="justify-content:space-between"><div><h2>Clientes</h2><p class="sub" style="margin:0">Tu base propia.</p></div>
     <div class="row"><input id="s-q" placeholder="Buscar…" style="width:200px"><button class="btn sec sm" id="s-csv">Descargar CSV</button></div></div>
-    <div style="overflow:auto;margin-top:10px"><table><thead><tr><th>Nombre</th><th>Celular</th><th>Email</th><th>Alta</th><th id="th-pts">Puntos</th><th>Promos</th><th></th></tr></thead><tbody id="s-body"></tbody></table></div>
+    <div style="overflow:auto;margin-top:10px"><table><thead><tr><th>Nombre</th><th>Celular</th><th>Email</th><th>Alta</th><th id="th-pts">Puntos</th><th>Cupones</th><th>Promos</th><th></th></tr></thead><tbody id="s-body"></tbody></table></div>
   </div>
 </section>
 
@@ -152,7 +157,7 @@ const SESION_KEY = "nexo_sesion";
 const BASE = location.origin + location.pathname.replace(/[^/]*$/, "");
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let sesion = null, CLI = null, CFG = null, SOCIOS = [];
+let sesion = null, CLI = null, CFG = null, SOCIOS = [], CUPONES = {};
 
 function toast(m){ const t = $("toast"); t.textContent = m; t.classList.add("on"); setTimeout(() => t.classList.remove("on"), 2600); }
 function guardarSesion(s){ sesion = s; try{ s ? localStorage.setItem(SESION_KEY, JSON.stringify(s)) : localStorage.removeItem(SESION_KEY); }catch(e){} }
@@ -300,9 +305,12 @@ async function cargarSocios(){
       $("k2l").textContent = "Puntos vigentes"; $("k2").textContent = SOCIOS.reduce((a,s) => a + s.puntos, 0);
       const c = await api("nexo_club_codigos?select=usado_at&limit=10000"); $("k3l").textContent = "Folletos usados";
       $("k3").textContent = c.length ? Math.round(c.filter(x => x.usado_at).length / c.length * 100) + "%" : "0%";
-    } else {
-      const k = await api("nexo_club_cupones?select=usado_at&limit=10000");
-      $("k2l").textContent = "Cupones activos"; $("k2").textContent = k.filter(x => !x.usado_at).length;
+    }
+    const todos = await api("nexo_club_cupones?select=codigo,socio_id,tipo,porcentaje,vence,usado_at&order=created_at.desc&limit=10000");
+    CUPONES = {}; todos.forEach(x => (CUPONES[x.socio_id] = CUPONES[x.socio_id] || []).push(x));
+    if(!puntos){
+      const k = todos;
+      $("k2l").textContent = "Cupones activos"; const hoy = new Date().toISOString().slice(0,10); $("k2").textContent = k.filter(x => !x.usado_at && !(x.vence && x.vence < hoy)).length;
       $("k3l").textContent = "Abrieron Google"; $("k3").textContent = CFG.google_clicks || 0;
     }
     pintarSocios();
@@ -312,9 +320,23 @@ function pintarSocios(){
   const q = $("s-q").value.toLowerCase(); const puntos = !CFG || CFG.modo === "puntos";
   const rows = SOCIOS.filter(s => (s.nombre + s.celular + (s.email || "")).toLowerCase().includes(q));
   $("s-body").innerHTML = rows.length ? rows.map(s => `<tr><td><b>${esc(s.nombre)}</b></td><td>${esc(s.celular)}</td><td>${esc(s.email)}</td><td>${new Date(s.created_at).toLocaleDateString("es-AR")}</td>
-    <td>${puntos ? "<b>" + s.puntos + "</b>" : "Club"}</td><td>${s.acepta_promos ? '<span class="pill">Sí</span>' : '<span class="pill no">No</span>'}</td>
+    <td>${puntos ? "<b>" + s.puntos + "</b>" : "Club"}</td><td>${cuponesHtml(s.id)}</td><td>${s.acepta_promos ? '<span class="pill">Sí</span>' : '<span class="pill no">No</span>'}</td>
     <td><a class="btn ok sm" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${s.celular.startsWith("54") ? s.celular : "549" + s.celular}">WhatsApp</a></td></tr>`).join("")
-    : `<tr><td colspan="7" style="text-align:center;color:var(--mu);padding:30px">Todavía no hay clientes</td></tr>`;
+    : `<tr><td colspan="8" style="text-align:center;color:var(--mu);padding:30px">Todavía no hay clientes</td></tr>`;
+  $("s-body").querySelectorAll("[data-usar]").forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try{ const r = await rpc("nexo_club_usar_cupon", {p_codigo:b.dataset.usar});
+      toast(r.ok ? `✅ ${b.dataset.usar}: ${r.porcentaje}% OFF aplicado` : `❌ ${b.dataset.usar}: ${r.error === "usado" ? "ya fue usado" : r.error === "vencido" ? "vencido" : "no válido"}`);
+      cargarSocios();
+    }catch(e){ toast(e.message); b.disabled = false; }
+  });
+}
+function cuponesHtml(id){
+  const hoy = new Date().toISOString().slice(0,10), l = CUPONES[id] || [];
+  if(!l.length) return '<span style="color:var(--mu)">—</span>';
+  return l.map(k => { const venc = k.vence && k.vence < hoy, activo = !k.usado_at && !venc;
+    const det = k.usado_at ? "usado " + new Date(k.usado_at).toLocaleDateString("es-AR") : venc ? "vencido" : (k.tipo === "ahora" ? "hoy" : "vence " + new Date(k.vence + "T12:00").toLocaleDateString("es-AR"));
+    return `<div class="cup${activo ? "" : " off"}"><span class="k">${esc(k.codigo)}</span><b>${k.porcentaje}%</b><small>${det}</small>${activo ? `<button class="btn ok sm" data-usar="${esc(k.codigo)}">Usar</button>` : ""}</div>`; }).join("");
 }
 $("s-q").oninput = pintarSocios;
 $("s-csv").onclick = () => {
