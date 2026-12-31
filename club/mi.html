@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mi Club · Nexo</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<style>
+:root{--c:#4f46e5;--tx:#0f172a;--mu:#64748b;--bd:#e2e8f0}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,system-ui,sans-serif;background:#f1f5f9;color:var(--tx)}
+.wrap{max-width:520px;margin:0 auto;min-height:100vh;background:#f8fafc}
+header{background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;padding:22px 20px 18px}
+header h1{margin:0;font-size:22px;font-weight:800}
+header .sub{opacity:.9;font-size:13px;margin-top:4px}
+.tabs{display:flex;gap:6px;padding:10px 16px;background:#fff;border-bottom:1px solid var(--bd);position:sticky;top:0;z-index:2}
+.tabs button{flex:1;border:0;background:#f1f5f9;padding:10px;border-radius:10px;font:600 14px Inter;color:var(--mu);cursor:pointer}
+.tabs button.on{background:var(--c);color:#fff}
+.body{padding:16px}
+.card{background:#fff;border:1px solid var(--bd);border-radius:16px;overflow:hidden;margin-bottom:14px}
+.card .hd{padding:14px 16px;color:#fff;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.card .hd b{font-size:17px}.card .hd small{opacity:.9;font-size:12px;display:block}
+.card .bd{padding:14px 16px}
+.pts{font-size:34px;font-weight:800;line-height:1}
+.cup{display:flex;align-items:center;gap:12px;border:2px dashed var(--bd);border-radius:12px;padding:10px 12px;margin:8px 0}
+.cup.on{border-color:var(--cc)}
+.cup .v{font-size:22px;font-weight:800;color:var(--cc);min-width:74px}
+.cup .k{font-family:ui-monospace,monospace;font-weight:700;letter-spacing:1px}
+.cup .w{font-size:12px;color:var(--mu)}
+.cup.off{opacity:.55}.cup.off .k{text-decoration:line-through}
+.cup img{margin-left:auto;cursor:pointer;border-radius:6px}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;background:var(--c);color:#fff;padding:12px 16px;border-radius:12px;font:700 14px Inter;cursor:pointer;text-decoration:none}
+.btn.sec{background:#eef2ff;color:#3730a3}.btn.wa{background:#25d366}.btn.full{width:100%}
+.btn:disabled{opacity:.6}
+label{display:block;font-size:13px;font-weight:600;color:var(--mu);margin:14px 0 6px}
+input{width:100%;padding:13px 14px;border:1px solid var(--bd);border-radius:12px;font:16px Inter}
+.code{letter-spacing:8px;text-align:center;font-size:24px;font-weight:800}
+.err{color:#dc2626;font-size:14px;margin-top:10px;min-height:18px}
+.empty{text-align:center;color:var(--mu);padding:30px 10px;line-height:1.5}
+.dir .meta{font-size:13px;color:var(--mu);margin-top:4px}
+.chip{display:inline-block;background:#f1f5f9;border-radius:99px;padding:3px 10px;font-size:12px;font-weight:600;color:#334155;margin-right:4px}
+.modal{position:fixed;inset:0;background:rgba(15,23,42,.75);display:none;align-items:center;justify-content:center;padding:20px;z-index:5}
+.modal.on{display:flex}
+.modal .box{background:#fff;border-radius:18px;padding:22px;text-align:center;max-width:340px;width:100%}
+.foot{font-size:11px;color:var(--mu);text-align:center;padding:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><h1>Mi Club</h1><div class="sub" id="hsub">Tus puntos y cupones de todos los comercios, en un solo lugar.</div></header>
+  <div class="tabs" id="tabs" style="display:none"><button data-t="mis" class="on">Mis clubes</button><button data-t="dir">Descubrir</button><button data-t="salir">Salir</button></div>
+  <div class="body" id="body"></div>
+  <div class="foot">Nexo Club · Tus datos los administra cada comercio donde te sumaste. Ley 25.326.</div>
+</div>
+<div class="modal" id="modal"><div class="box"><div id="mqr"></div><div class="k" id="mcod" style="font-family:ui-monospace,monospace;font-size:22px;font-weight:800;margin-top:10px"></div><div id="mdet" style="color:var(--mu);font-size:13px;margin-top:4px"></div><button class="btn full" style="margin-top:16px" onclick="document.getElementById('modal').classList.remove('on')">Cerrar</button></div></div>
+<script>
+const SB_URL = "https://piqkwewxbjumyqwtmnxn.supabase.co";
+const SB_KEY = "sb_publishable_KVhJ93AWlJCgKD80wIonTw_56Dm0yHr";
+const KEY = "nexo_club_cliente";
+const BASE = location.origin + location.pathname.replace(/[^/]*$/, "");
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let ses = null, DATA = null, DIR = null, emailPend = "";
+
+function guardar(s){ ses = s; try{ s ? localStorage.setItem(KEY, JSON.stringify(s)) : localStorage.removeItem(KEY); }catch(e){} }
+function deResp(d){ return {access_token:d.access_token, refresh_token:d.refresh_token, expires_at:d.expires_at ? d.expires_at*1000 : Date.now()+(d.expires_in||3600)*1000, email:d.user && d.user.email || ""}; }
+async function authCall(path, body){ const r = await fetch(SB_URL + "/auth/v1/" + path, {method:"POST", headers:{apikey:SB_KEY, "Content-Type":"application/json"}, body:JSON.stringify(body)}); return {ok:r.ok, status:r.status, d:await r.json().catch(()=>({}))}; }
+async function renovar(){ if(!ses || !ses.refresh_token) return false; const {ok, d} = await authCall("token?grant_type=refresh_token", {refresh_token:ses.refresh_token}); if(!ok) return false; guardar(deResp(d)); return true; }
+async function rpc(fn, args, conSesion){
+  if(conSesion && ses && ses.expires_at - Date.now() < 120000) await renovar();
+  const tok = conSesion && ses ? ses.access_token : SB_KEY;
+  const r = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, {method:"POST", headers:{apikey:SB_KEY, Authorization:"Bearer " + tok, "Content-Type":"application/json"}, body:JSON.stringify(args || {})});
+  if(r.status === 401 && conSesion && await renovar()) return rpc(fn, args, true);
+  if(!r.ok) throw new Error("Error " + r.status);
+  return r.json();
+}
+
+// ---------- ingreso ----------
+function pantallaEmail(msg){
+  $("tabs").style.display = "none";
+  const pre = new URLSearchParams(location.search).get("e") || "";
+  $("body").innerHTML = `<div class="card"><div class="bd">
+    <h2 style="margin:4px 0 6px">Entrá a tu cuenta</h2>
+    <p style="color:var(--mu);margin:0 0 8px;font-size:14px;line-height:1.5">Usá el mismo email con el que te sumaste en los comercios. Te mandamos un código, sin claves.</p>
+    <form id="fe"><label>Email</label><input type="email" id="em" autocomplete="email" value="${esc(pre)}">
+    <div class="err" id="err">${esc(msg || "")}</div><button class="btn full" id="be">Enviarme el código</button></form></div></div>`;
+  $("fe").onsubmit = async ev => {
+    ev.preventDefault(); const e = $("em").value.trim().toLowerCase();
+    if(!/^\S+@\S+\.\S+$/.test(e)) return $("err").textContent = "Ingresá un email válido.";
+    $("be").disabled = true; $("be").textContent = "Enviando…";
+    const {ok, status, d} = await authCall("otp", {email:e, create_user:true});
+    if(!ok){ $("be").disabled = false; $("be").textContent = "Enviarme el código";
+      $("err").textContent = status === 429 ? "Pediste muchos códigos. Esperá unos minutos." : /signup/i.test(d.msg || d.error_description || d.message || "") ? "Por ahora no se pueden crear cuentas nuevas. Probá más tarde." : "No pudimos enviar el código. Probá de nuevo."; return; }
+    emailPend = e; pantallaCodigo();
+  };
+}
+function pantallaCodigo(){
+  $("body").innerHTML = `<div class="card"><div class="bd">
+    <h2 style="margin:4px 0 6px">Revisá tu email</h2>
+    <p style="color:var(--mu);margin:0;font-size:14px;line-height:1.5">Te mandamos un código a <b>${esc(emailPend)}</b>. Si no lo ves, buscá en spam o promociones.</p>
+    <form id="fc"><label>Código</label><input id="cd" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8">
+    <div class="err" id="err"></div><button class="btn full" id="bc">Entrar</button></form>
+    <button class="btn sec full" style="margin-top:8px" id="otro">Usar otro email</button></div></div>`;
+  $("otro").onclick = () => pantallaEmail();
+  $("fc").onsubmit = async ev => {
+    ev.preventDefault(); const t = $("cd").value.replace(/\s/g, "");
+    if(t.length < 6) return $("err").textContent = "Escribí el código que te llegó.";
+    $("bc").disabled = true;
+    const {ok, d} = await authCall("verify", {type:"email", email:emailPend, token:t});
+    if(!ok){ $("bc").disabled = false; return $("err").textContent = "El código no es correcto o venció."; }
+    guardar(deResp(d)); cargar();
+  };
+}
+
+// ---------- cuenta ----------
+const fecha = d => new Date(d.length <= 10 ? d + "T12:00" : d).toLocaleDateString("es-AR");
+function cuponHtml(k, color){
+  const hoy = new Date().toISOString().slice(0,10), venc = k.vence && k.vence < hoy, act = !k.usado_at && !venc;
+  const det = k.usado_at ? "Usado el " + fecha(k.usado_at) : venc ? "Venció el " + fecha(k.vence) : (k.tipo === "ahora" ? "Válido hoy, en esta compra" : "Próxima compra · vence " + fecha(k.vence));
+  const q = act ? (() => { const x = qrcode(0, "M"); x.addData(k.codigo); x.make(); return x.createDataURL(3, 1); })() : "";
+  return `<div class="cup ${act ? "on" : "off"}" style="--cc:${esc(color)}"><div class="v">${k.porcentaje}%</div><div><div class="k">${esc(k.codigo)}</div><div class="w">${det}</div></div>
+    ${act ? `<img src="${q}" width="48" height="48" alt="QR" data-cod="${esc(k.codigo)}" data-det="${esc(det)}">` : ""}</div>`;
+}
+function pintarMis(){
+  if(!DATA.clubes.length){
+    $("body").innerHTML = `<div class="empty">Todavía no aparecés en ningún club con <b>${esc(DATA.email)}</b>.<br><br>Cuando te sumes en un comercio, usá este mismo email y vas a ver acá tus puntos y cupones.</div><button class="btn full" onclick="tab('dir')">Ver comercios adheridos</button>`;
+    return;
+  }
+  $("body").innerHTML = DATA.clubes.map(c => {
+    const act = c.cupones.filter(k => !k.usado_at && !(k.vence && k.vence < new Date().toISOString().slice(0,10))).length;
+    return `<div class="card"><div class="hd" style="background:${esc(c.color)}"><div><b>${esc(c.nombre)}</b><small>${esc([c.rubro, c.localidad].filter(Boolean).join(" · ") || "Socio desde " + fecha(c.socio_desde))}</small></div>
+      ${c.modo === "puntos" ? `<div style="text-align:right"><div class="pts">${c.puntos}</div><small>puntos</small></div>` : `<div style="text-align:right"><div class="pts">${act}</div><small>cupones activos</small></div>`}</div>
+      <div class="bd">${c.cupones.length ? c.cupones.map(k => cuponHtml(k, c.color)).join("") : `<div style="color:var(--mu);font-size:14px">${c.modo === "puntos" ? "Usá tus puntos en tu próxima compra." : "Sin cupones por ahora."}</div>`}
+      <div class="acts">${c.tienda_url ? `<a class="btn" style="background:${esc(c.color)}" href="${esc(c.tienda_url)}" target="_blank" rel="noopener">🛒 Hacer un pedido</a>` : ""}
+      ${c.whatsapp ? `<a class="btn wa" href="${esc(c.whatsapp)}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ""}</div></div></div>`;
+  }).join("");
+  document.querySelectorAll(".cup img").forEach(im => im.onclick = () => {
+    const x = qrcode(0, "M"); x.addData(im.dataset.cod); x.make();
+    $("mqr").innerHTML = x.createImgTag(8, 2); $("mcod").textContent = im.dataset.cod; $("mdet").textContent = im.dataset.det + " · Mostralo en caja"; $("modal").classList.add("on");
+  });
+}
+async function pintarDir(){
+  if(!DIR){ $("body").innerHTML = `<div class="empty">Cargando comercios…</div>`; try{ DIR = await rpc("nexo_club_directorio", {}, false); }catch(e){ $("body").innerHTML = `<div class="empty">No se pudo cargar el directorio.</div>`; return; } }
+  const mios = new Set((DATA ? DATA.clubes : []).map(c => c.slug));
+  $("body").innerHTML = `<input id="q" placeholder="Buscar por nombre, rubro o localidad…" style="margin-bottom:12px"><div id="lista"></div>`;
+  const dibujar = () => {
+    const q = $("q").value.toLowerCase();
+    const l = DIR.filter(c => [c.nombre, c.rubro, c.localidad, c.descripcion].join(" ").toLowerCase().includes(q));
+    $("lista").innerHTML = l.length ? l.map(c => {
+      const ben = c.modo === "puntos" ? `${c.puntos} puntos de regalo` : [c.usa_ahora ? c.desc_ahora + "% OFF al sumarte" : "", c.usa_proxima ? c.desc_proxima + "% en tu próxima compra" : ""].filter(Boolean).join(" + ");
+      return `<div class="card dir"><div class="hd" style="background:${esc(c.color)}"><div><b>${esc(c.nombre)}</b><small>${esc(c.rubro || "")}</small></div>${mios.has(c.slug) ? '<span class="chip">Ya sos socio</span>' : ""}</div>
+        <div class="bd">${c.descripcion ? `<div style="font-size:14px">${esc(c.descripcion)}</div>` : ""}
+        <div class="meta">${esc([c.direccion, c.localidad].filter(Boolean).join(", "))}</div><div style="margin-top:8px"><span class="chip">🎁 ${esc(ben)}</span></div>
+        <div class="acts">${!mios.has(c.slug) && c.modo === "club" ? `<a class="btn" style="background:${esc(c.color)}" href="${BASE}?s=${encodeURIComponent(c.slug)}">Sumarme</a>` : ""}
+        ${c.tienda_url ? `<a class="btn sec" href="${esc(c.tienda_url)}" target="_blank" rel="noopener">🛒 Ver tienda</a>` : ""}
+        ${c.modo === "puntos" && !mios.has(c.slug) ? `<div class="w" style="font-size:12px;color:var(--mu);width:100%">Sumás puntos con el folleto que viene en tu compra.</div>` : ""}</div></div></div>`;
+    }).join("") : `<div class="empty">No encontramos comercios.</div>`;
+  };
+  $("q").oninput = dibujar; dibujar();
+}
+let TAB = "mis";
+function tab(t){
+  if(t === "salir"){ guardar(null); DATA = null; pantallaEmail(); return; }
+  TAB = t; document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+  t === "mis" ? pintarMis() : pintarDir();
+}
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => tab(b.dataset.t));
+async function cargar(){
+  $("body").innerHTML = `<div class="empty">Cargando…</div>`;
+  try{ DATA = await rpc("nexo_club_mi_resumen", {}, true); }catch(e){ DATA = null; }
+  if(!DATA || !DATA.ok){ guardar(null); return pantallaEmail("Tu sesión venció, entrá de nuevo."); }
+  $("tabs").style.display = ""; $("hsub").textContent = DATA.email; tab(new URLSearchParams(location.search).get("t") === "dir" ? "dir" : "mis");
+}
+(async () => {
+  try{ ses = JSON.parse(localStorage.getItem(KEY) || "null"); }catch(e){ ses = null; }
+  if(ses){ if(ses.expires_at - Date.now() < 120000 && !(await renovar())) { guardar(null); return pantallaEmail(); } cargar(); }
+  else pantallaEmail();
+})();
+</script>
+</body>
+</html>

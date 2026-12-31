@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Club de beneficios</title><!-- v1.0.1 -->
+<title>Club de beneficios</title><!-- v1.1.0 -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{--c:#2563eb;--tx:#0f172a;--mu:#64748b;--bd:#e2e8f0}
@@ -63,7 +63,7 @@ const SLUG = (qs.get("s") || "").toLowerCase();
 const COD = (qs.get("c") || "").toUpperCase();
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let INFO = null;
+let INFO = null, EMAIL = "";
 
 async function rpc(fn, args){
   const r = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, {method:"POST", headers:{apikey:SB_KEY, Authorization:"Bearer "+SB_KEY, "Content-Type":"application/json"}, body:JSON.stringify(args)});
@@ -105,7 +105,7 @@ async function enviar(ev){
   if(t.replace(/\D/g, "").length < 8) return $("err").textContent = ERRORES.celular;
   if(!/^\S+@\S+\.\S+$/.test(e)) return $("err").textContent = ERRORES.email;
   if(!$("ok").checked) return $("err").textContent = ERRORES.consentimiento;
-  $("b").disabled = true; $("b").textContent = "Enviando…"; $("err").textContent = "";
+  EMAIL = e; $("b").disabled = true; $("b").textContent = "Enviando…"; $("err").textContent = "";
   try{
     const r = await rpc("nexo_club_registrar", {p_slug:SLUG, p_codigo:COD || null, p_nombre:n, p_celular:t, p_email:e, p_consiente:true, p_promos:$("mk").checked});
     if(!r || !r.ok){ $("err").textContent = ERRORES[r && r.error] || "No pudimos registrarte. Probá de nuevo."; $("b").disabled = false; $("b").textContent = "Reintentar"; return; }
@@ -123,6 +123,7 @@ function exito(r){
   }
   if(r.whatsapp_url) h += `<a class="wa" href="${esc(r.whatsapp_url)}" target="_blank" rel="noopener">💬 Escribinos por WhatsApp</a>`;
   if(r.google) h += `<div class="gbox"><b>¿Nos contás cómo te fue?</b><div style="font-size:13px;color:var(--mu);margin-top:4px">Tu opinión nos ayuda a mejorar. Es opcional: tu beneficio ya es tuyo, opines o no.</div><a class="gbtn" id="g" href="${esc(r.google)}" target="_blank" rel="noopener">⭐ Opinar en Google</a></div>`;
+  if(INFO.ofrece_cuenta) h += `<a class="btn" style="text-decoration:none;text-align:center;background:#4f46e5" href="mi.html?e=${encodeURIComponent(EMAIL)}">📲 Creá tu cuenta y tené tus cupones siempre a mano</a><p class="lead center" style="font-size:12px;margin-top:6px">Gratis. Ves tus puntos y cupones de todos los comercios adheridos.</p>`;
   $("body").innerHTML = h;
   const g = $("g"); if(g) g.onclick = () => { rpc("nexo_club_google_click", {p_slug:SLUG}).catch(()=>{}); };
 }

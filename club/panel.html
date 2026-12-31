@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nexo Club · Panel</title><!-- v1.1.0 -->
+<title>Nexo Club · Panel</title><!-- v1.2.0 -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
@@ -98,6 +98,12 @@ th{font-size:11px;color:var(--mu);text-transform:uppercase;letter-spacing:.4px}
         <label>Link para opinar en Google (de tu Perfil de Empresa)</label><input id="c-g" placeholder="https://g.page/r/.../review">
         <label class="opt"><input type="checkbox" id="c-gon"> Invitar a opinar en Google (opcional para el cliente)</label>
       </div>
+      <h3 style="font-size:14px;margin:18px 0 4px">Cuenta del cliente y directorio</h3>
+      <label class="opt"><input type="checkbox" id="c-cta"> Ofrecer al cliente crear su cuenta en "Mi Club"</label>
+      <label class="opt"><input type="checkbox" id="c-dir"> Aparecer en el directorio de comercios adheridos</label>
+      <div class="two"><div><label>Rubro</label><input id="c-rub" maxlength="40" placeholder="Cafetería, Kiosco, Ropa…"></div><div><label>Localidad</label><input id="c-loc" maxlength="60" placeholder="Saavedra, CABA"></div></div>
+      <label>Dirección</label><input id="c-dirc" maxlength="100" placeholder="Av. García del Río 3900">
+      <label>Descripción corta</label><textarea id="c-desc" maxlength="200" placeholder="Qué vendés y por qué conviene sumarse"></textarea>
       <label class="opt"><input type="checkbox" id="c-act"> Club activo</label>
       <div class="row" style="margin-top:12px"><button class="btn" id="c-save">Guardar</button></div>
     </div>
@@ -205,11 +211,12 @@ $("c-nom").oninput = () => { if(!CFG) $("c-slug").value = slugify($("c-nom").val
 function llenar(){
   const c = CFG || {modo:"puntos", nombre_publico:CLI.nombre || "", slug:slugify(CLI.nombre || ""), color:"#2563eb", whatsapp:"", puntos_regalo:100,
     texto_folleto:"Sumá tus puntos y usalos en tu próxima compra.", wa_mensaje:"Hola! Soy {nombre}, me registré con el código {codigo}.",
-    usa_ahora:true, desc_ahora:10, usa_proxima:true, desc_proxima:15, dias_validez:30, google_url:"", google_on:false, activo:true};
+    usa_ahora:true, desc_ahora:10, usa_proxima:true, desc_proxima:15, dias_validez:30, google_url:"", google_on:false, activo:true, ofrece_cuenta:true, en_directorio:false, rubro:"", localidad:"", direccion:"", descripcion:""};
   $("c-modo").value = c.modo; $("c-nom").value = c.nombre_publico; $("c-slug").value = c.slug; $("c-col").value = c.color; $("c-wa").value = c.whatsapp || "";
   $("c-pts").value = c.puntos_regalo; $("c-txt").value = c.texto_folleto || ""; $("c-wamsg").value = c.wa_mensaje || "";
   $("c-ua").checked = c.usa_ahora; $("c-da").value = c.desc_ahora; $("c-up").checked = c.usa_proxima; $("c-dp").value = c.desc_proxima; $("c-dias").value = c.dias_validez;
   $("c-g").value = c.google_url || ""; $("c-gon").checked = c.google_on; $("c-act").checked = c.activo;
+  $("c-cta").checked = c.ofrece_cuenta; $("c-dir").checked = c.en_directorio; $("c-rub").value = c.rubro || ""; $("c-loc").value = c.localidad || ""; $("c-dirc").value = c.direccion || ""; $("c-desc").value = c.descripcion || "";
   document.documentElement.style.setProperty("--c", c.color); pintarModo(); pintarLink();
 }
 function pintarLink(){
@@ -225,7 +232,7 @@ $("c-save").onclick = async () => {
   const row = {cliente_id:CLI.id, slug, modo:$("c-modo").value, nombre_publico:$("c-nom").value.trim(), color:$("c-col").value, whatsapp:$("c-wa").value.replace(/\D/g, "") || null,
     puntos_regalo:+$("c-pts").value || 100, texto_folleto:$("c-txt").value.trim(), wa_mensaje:$("c-wamsg").value.trim(),
     usa_ahora:$("c-ua").checked, desc_ahora:+$("c-da").value || 10, usa_proxima:$("c-up").checked, desc_proxima:+$("c-dp").value || 15,
-    dias_validez:+$("c-dias").value || 30, google_url:$("c-g").value.trim() || null, google_on:$("c-gon").checked, activo:$("c-act").checked, updated_at:new Date().toISOString()};
+    dias_validez:+$("c-dias").value || 30, google_url:$("c-g").value.trim() || null, google_on:$("c-gon").checked, activo:$("c-act").checked, ofrece_cuenta:$("c-cta").checked, en_directorio:$("c-dir").checked, rubro:$("c-rub").value.trim() || null, localidad:$("c-loc").value.trim() || null, direccion:$("c-dirc").value.trim() || null, descripcion:$("c-desc").value.trim() || null, updated_at:new Date().toISOString()};
   $("c-save").disabled = true;
   try{
     const d = await api("nexo_club_config?on_conflict=cliente_id", {method:"POST", headers:{Prefer:"resolution=merge-duplicates,return=representation"}, body:JSON.stringify(row)});
