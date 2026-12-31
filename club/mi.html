@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mi Club · Nexo</title>
+<title>Mi Club · Nexo</title><!-- v1.1 -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <style>
@@ -90,7 +90,7 @@ function pantallaEmail(msg){
     ev.preventDefault(); const e = $("em").value.trim().toLowerCase();
     if(!/^\S+@\S+\.\S+$/.test(e)) return $("err").textContent = "Ingresá un email válido.";
     $("be").disabled = true; $("be").textContent = "Enviando…";
-    const {ok, status, d} = await authCall("otp", {email:e, create_user:true});
+    const {ok, status, d} = await authCall("otp?redirect_to=" + encodeURIComponent(BASE + "mi.html"), {email:e, create_user:true});
     if(!ok){ $("be").disabled = false; $("be").textContent = "Enviarme el código";
       $("err").textContent = status === 429 ? "Pediste muchos códigos. Esperá unos minutos." : /signup/i.test(d.msg || d.error_description || d.message || "") ? "Por ahora no se pueden crear cuentas nuevas. Probá más tarde." : "No pudimos enviar el código. Probá de nuevo."; return; }
     emailPend = e; pantallaCodigo();
@@ -99,7 +99,7 @@ function pantallaEmail(msg){
 function pantallaCodigo(){
   $("body").innerHTML = `<div class="card"><div class="bd">
     <h2 style="margin:4px 0 6px">Revisá tu email</h2>
-    <p style="color:var(--mu);margin:0;font-size:14px;line-height:1.5">Te mandamos un código a <b>${esc(emailPend)}</b>. Si no lo ves, buscá en spam o promociones.</p>
+    <p style="color:var(--mu);margin:0;font-size:14px;line-height:1.5">Te mandamos un email a <b>${esc(emailPend)}</b>. Tocá el botón del email desde este mismo celular o compu, o escribí acá el código si te llegó uno. Si no lo ves, buscá en spam o promociones.</p>
     <form id="fc"><label>Código</label><input id="cd" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8">
     <div class="err" id="err"></div><button class="btn full" id="bc">Entrar</button></form>
     <button class="btn sec full" style="margin-top:8px" id="otro">Usar otro email</button></div></div>`;
@@ -174,6 +174,13 @@ async function cargar(){
   $("tabs").style.display = ""; $("hsub").textContent = DATA.email; tab(new URLSearchParams(location.search).get("t") === "dir" ? "dir" : "mis");
 }
 (async () => {
+  // Vuelta desde el link del email: #access_token=...&refresh_token=...
+  const h = new URLSearchParams((location.hash || "").replace(/^#/, ""));
+  if(h.get("access_token")){
+    guardar({access_token:h.get("access_token"), refresh_token:h.get("refresh_token"), expires_at:h.get("expires_at") ? +h.get("expires_at")*1000 : Date.now() + (+h.get("expires_in") || 3600)*1000, email:""});
+    history.replaceState(null, "", location.pathname + location.search); return cargar();
+  }
+  if(h.get("error_code") || h.get("error")){ history.replaceState(null, "", location.pathname + location.search); return pantallaEmail("El link del email venció o ya se usó. Pedí uno nuevo."); }
   try{ ses = JSON.parse(localStorage.getItem(KEY) || "null"); }catch(e){ ses = null; }
   if(ses){ if(ses.expires_at - Date.now() < 120000 && !(await renovar())) { guardar(null); return pantallaEmail(); } cargar(); }
   else pantallaEmail();
