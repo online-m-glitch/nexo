@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mi Club · Nexo</title><!-- v1.1 -->
+<title>Mi Club · Nexo</title><!-- v1.2 -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <style>
@@ -45,6 +45,10 @@ input{width:100%;padding:13px 14px;border:1px solid var(--bd);border-radius:12px
 .modal.on{display:flex}
 .modal .box{background:#fff;border-radius:18px;padding:22px;text-align:center;max-width:340px;width:100%}
 .foot{font-size:11px;color:var(--mu);text-align:center;padding:16px}
+.clogo{width:42px;height:42px;border-radius:50%;object-fit:cover;background:#fff;border:2px solid rgba(255,255,255,.7);flex:none}
+.redes{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.red{background:#fff;border:1px solid var(--bd);border-radius:99px;padding:8px 14px;font-size:13px;font-weight:600;color:#0f172a;text-decoration:none}
+
 </style>
 </head>
 <body>
@@ -63,6 +67,23 @@ const BASE = location.origin + location.pathname.replace(/[^/]*$/, "");
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let ses = null, DATA = null, DIR = null, emailPend = "";
+function redUrl(t, v){
+  v = String(v || "").trim(); if(!v) return "";
+  if(/^https?:\/\//i.test(v)) return v;
+  const u = v.replace(/^@/, "");
+  if(t === "instagram") return "https://instagram.com/" + u;
+  if(t === "facebook") return "https://facebook.com/" + u;
+  if(t === "tiktok") return "https://www.tiktok.com/@" + u;
+  return "https://" + v;
+}
+function redesHtml(r){
+  if(!r) return "";
+  const L = [["instagram","📷 Instagram"],["facebook","👍 Facebook"],["tiktok","🎵 TikTok"],["web","🌐 Web"]];
+  const h = L.filter(([k]) => r[k]).map(([k, n]) => `<a class="red" href="${esc(redUrl(k, r[k]))}" target="_blank" rel="noopener">${n}</a>`).join("");
+  return h ? `<div class="redes">${h}</div>` : "";
+}
+function txtSobre(hex){ try{ const h = hex.replace("#",""); const [r,g,b] = [0,2,4].map(i => parseInt(h.substr(i,2),16)/255); return (0.299*r + 0.587*g + 0.114*b) > 0.62 ? "#0f172a" : "#ffffff"; }catch(e){ return "#ffffff"; } }
+
 
 function guardar(s){ ses = s; try{ s ? localStorage.setItem(KEY, JSON.stringify(s)) : localStorage.removeItem(KEY); }catch(e){} }
 function deResp(d){ return {access_token:d.access_token, refresh_token:d.refresh_token, expires_at:d.expires_at ? d.expires_at*1000 : Date.now()+(d.expires_in||3600)*1000, email:d.user && d.user.email || ""}; }
@@ -130,11 +151,11 @@ function pintarMis(){
   }
   $("body").innerHTML = DATA.clubes.map(c => {
     const act = c.cupones.filter(k => !k.usado_at && !(k.vence && k.vence < new Date().toISOString().slice(0,10))).length;
-    return `<div class="card"><div class="hd" style="background:${esc(c.color)}"><div><b>${esc(c.nombre)}</b><small>${esc([c.rubro, c.localidad].filter(Boolean).join(" · ") || "Socio desde " + fecha(c.socio_desde))}</small></div>
+    return `<div class="card"><div class="hd" style="background:${esc(c.color)};color:${txtSobre(c.color)}">${c.logo ? `<img class="clogo" src="${esc(c.logo)}" alt="">` : ""}<div style="flex:1"><b>${esc(c.nombre)}</b><small>${esc([c.rubro, c.localidad].filter(Boolean).join(" · ") || "Socio desde " + fecha(c.socio_desde))}</small></div>
       ${c.modo === "puntos" ? `<div style="text-align:right"><div class="pts">${c.puntos}</div><small>puntos</small></div>` : `<div style="text-align:right"><div class="pts">${act}</div><small>cupones activos</small></div>`}</div>
       <div class="bd">${c.cupones.length ? c.cupones.map(k => cuponHtml(k, c.color)).join("") : `<div style="color:var(--mu);font-size:14px">${c.modo === "puntos" ? "Usá tus puntos en tu próxima compra." : "Sin cupones por ahora."}</div>`}
       <div class="acts">${c.tienda_url ? `<a class="btn" style="background:${esc(c.color)}" href="${esc(c.tienda_url)}" target="_blank" rel="noopener">🛒 Hacer un pedido</a>` : ""}
-      ${c.whatsapp ? `<a class="btn wa" href="${esc(c.whatsapp)}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ""}</div></div></div>`;
+      ${c.whatsapp ? `<a class="btn wa" href="${esc(c.whatsapp)}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ""}</div>${redesHtml(c.redes)}</div></div>`;
   }).join("");
   document.querySelectorAll(".cup img").forEach(im => im.onclick = () => {
     const x = qrcode(0, "M"); x.addData(im.dataset.cod); x.make();
@@ -150,12 +171,12 @@ async function pintarDir(){
     const l = DIR.filter(c => [c.nombre, c.rubro, c.localidad, c.descripcion].join(" ").toLowerCase().includes(q));
     $("lista").innerHTML = l.length ? l.map(c => {
       const ben = c.modo === "puntos" ? `${c.puntos} puntos de regalo` : [c.usa_ahora ? c.desc_ahora + "% OFF al sumarte" : "", c.usa_proxima ? c.desc_proxima + "% en tu próxima compra" : ""].filter(Boolean).join(" + ");
-      return `<div class="card dir"><div class="hd" style="background:${esc(c.color)}"><div><b>${esc(c.nombre)}</b><small>${esc(c.rubro || "")}</small></div>${mios.has(c.slug) ? '<span class="chip">Ya sos socio</span>' : ""}</div>
+      return `<div class="card dir"><div class="hd" style="background:${esc(c.color)};color:${txtSobre(c.color)}">${c.logo ? `<img class="clogo" src="${esc(c.logo)}" alt="">` : ""}<div style="flex:1"><b>${esc(c.nombre)}</b><small>${esc(c.rubro || "")}</small></div>${mios.has(c.slug) ? '<span class="chip">Ya sos socio</span>' : ""}</div>
         <div class="bd">${c.descripcion ? `<div style="font-size:14px">${esc(c.descripcion)}</div>` : ""}
         <div class="meta">${esc([c.direccion, c.localidad].filter(Boolean).join(", "))}</div><div style="margin-top:8px"><span class="chip">🎁 ${esc(ben)}</span></div>
         <div class="acts">${!mios.has(c.slug) && c.modo === "club" ? `<a class="btn" style="background:${esc(c.color)}" href="${BASE}?s=${encodeURIComponent(c.slug)}">Sumarme</a>` : ""}
         ${c.tienda_url ? `<a class="btn sec" href="${esc(c.tienda_url)}" target="_blank" rel="noopener">🛒 Ver tienda</a>` : ""}
-        ${c.modo === "puntos" && !mios.has(c.slug) ? `<div class="w" style="font-size:12px;color:var(--mu);width:100%">Sumás puntos con el folleto que viene en tu compra.</div>` : ""}</div></div></div>`;
+        ${c.modo === "puntos" && !mios.has(c.slug) ? `<div class="w" style="font-size:12px;color:var(--mu);width:100%">Sumás puntos con el folleto que viene en tu compra.</div>` : ""}</div>${redesHtml(c.redes)}</div></div>`;
     }).join("") : `<div class="empty">No encontramos comercios.</div>`;
   };
   $("q").oninput = dibujar; dibujar();

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nexo Club · Panel</title><!-- v1.3.1 -->
+<title>Nexo Club · Panel</title><!-- v1.4.0 -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
@@ -107,6 +107,14 @@ th{font-size:11px;color:var(--mu);text-transform:uppercase;letter-spacing:.4px}
         <label>Link para opinar en Google (de tu Perfil de Empresa)</label><input id="c-g" placeholder="https://g.page/r/.../review">
         <label class="opt"><input type="checkbox" id="c-gon"> Invitar a opinar en Google (opcional para el cliente)</label>
       </div>
+      <h3 style="font-size:14px;margin:18px 0 4px">Personalización</h3>
+      <div class="row" style="align-items:center"><img id="c-logoimg" style="width:64px;height:64px;border-radius:50%;object-fit:cover;border:1px solid var(--bd);display:none" alt="">
+        <div><label style="margin-top:0">Logo (JPG, PNG o WEBP, hasta 5 MB)</label><input type="file" id="c-logof" accept="image/png,image/jpeg,image/webp" style="padding:6px">
+        <button class="btn sec sm" id="c-logox" style="margin-top:6px;display:none">Quitar logo</button></div></div>
+      <div class="two"><div><label>Color de los botones</label><input id="c-colb" type="color" style="height:40px;padding:3px"></div><div><label>Color de fondo</label><input id="c-colf" type="color" style="height:40px;padding:3px"></div></div>
+      <h3 style="font-size:14px;margin:18px 0 4px">Redes sociales</h3>
+      <div class="two"><div><label>Instagram</label><input id="c-ig" maxlength="120" placeholder="@tu_negocio"></div><div><label>Facebook</label><input id="c-fb" maxlength="120" placeholder="tu.negocio o link"></div></div>
+      <div class="two"><div><label>TikTok</label><input id="c-tt" maxlength="120" placeholder="@tu_negocio"></div><div><label>Sitio web</label><input id="c-web" maxlength="160" placeholder="www.tunegocio.com"></div></div>
       <h3 style="font-size:14px;margin:18px 0 4px">Cuenta del cliente y directorio</h3>
       <label class="opt"><input type="checkbox" id="c-cta"> Ofrecer al cliente crear su cuenta en "Mi Club"</label>
       <label class="opt"><input type="checkbox" id="c-dir"> Aparecer en el directorio de comercios adheridos</label>
@@ -248,11 +256,13 @@ $("c-nom").oninput = () => { if(!CFG) $("c-slug").value = slugify($("c-nom").val
 function llenar(){
   const c = CFG || {modo:"puntos", nombre_publico:CLI.nombre || "", slug:slugify(CLI.nombre || ""), color:"#2563eb", whatsapp:"", puntos_regalo:100,
     texto_folleto:"Sumá tus puntos y usalos en tu próxima compra.", wa_mensaje:"Hola! Soy {nombre}, me registré con el código {codigo}.",
-    usa_ahora:true, desc_ahora:10, usa_proxima:true, desc_proxima:15, dias_validez:30, google_url:"", google_on:false, activo:true, ofrece_cuenta:true, en_directorio:false, rubro:"", localidad:"", direccion:"", descripcion:""};
+    usa_ahora:true, desc_ahora:10, usa_proxima:true, desc_proxima:15, dias_validez:30, google_url:"", google_on:false, activo:true, ofrece_cuenta:true, en_directorio:false, rubro:"", localidad:"", direccion:"", descripcion:"", color_boton:"", color_fondo:"#ffffff", logo_url:"", instagram:"", facebook:"", tiktok:"", web:""};
   $("c-modo").value = c.modo; $("c-nom").value = c.nombre_publico; $("c-slug").value = c.slug; $("c-col").value = c.color; $("c-wa").value = c.whatsapp || "";
   $("c-pts").value = c.puntos_regalo; $("c-txt").value = c.texto_folleto || ""; $("c-wamsg").value = c.wa_mensaje || "";
   $("c-ua").checked = c.usa_ahora; $("c-da").value = c.desc_ahora; $("c-up").checked = c.usa_proxima; $("c-dp").value = c.desc_proxima; $("c-dias").value = c.dias_validez;
   $("c-g").value = c.google_url || ""; $("c-gon").checked = c.google_on; $("c-act").checked = c.activo;
+  $("c-colb").value = c.color_boton || c.color; $("c-colf").value = c.color_fondo || "#ffffff"; LOGO = c.logo_url || ""; pintarLogo();
+  $("c-ig").value = c.instagram || ""; $("c-fb").value = c.facebook || ""; $("c-tt").value = c.tiktok || ""; $("c-web").value = c.web || "";
   $("c-cta").checked = c.ofrece_cuenta; $("c-dir").checked = c.en_directorio; $("c-rub").value = c.rubro || ""; $("c-loc").value = c.localidad || ""; $("c-dirc").value = c.direccion || ""; $("c-desc").value = c.descripcion || "";
   document.documentElement.style.setProperty("--c", c.color); pintarModo(); pintarLink();
 }
@@ -269,13 +279,32 @@ $("c-save").onclick = async () => {
   const row = {cliente_id:CLI.id, slug, modo:$("c-modo").value, nombre_publico:$("c-nom").value.trim(), color:$("c-col").value, whatsapp:$("c-wa").value.replace(/\D/g, "") || null,
     puntos_regalo:+$("c-pts").value || 100, texto_folleto:$("c-txt").value.trim(), wa_mensaje:$("c-wamsg").value.trim(),
     usa_ahora:$("c-ua").checked, desc_ahora:+$("c-da").value || 10, usa_proxima:$("c-up").checked, desc_proxima:+$("c-dp").value || 15,
-    dias_validez:+$("c-dias").value || 30, google_url:$("c-g").value.trim() || null, google_on:$("c-gon").checked, activo:$("c-act").checked, ofrece_cuenta:$("c-cta").checked, en_directorio:$("c-dir").checked, rubro:$("c-rub").value.trim() || null, localidad:$("c-loc").value.trim() || null, direccion:$("c-dirc").value.trim() || null, descripcion:$("c-desc").value.trim() || null, updated_at:new Date().toISOString()};
+    dias_validez:+$("c-dias").value || 30, google_url:$("c-g").value.trim() || null, google_on:$("c-gon").checked, activo:$("c-act").checked, color_boton:$("c-colb").value, color_fondo:$("c-colf").value, logo_url:LOGO || null, instagram:$("c-ig").value.trim() || null, facebook:$("c-fb").value.trim() || null, tiktok:$("c-tt").value.trim() || null, web:$("c-web").value.trim() || null, ofrece_cuenta:$("c-cta").checked, en_directorio:$("c-dir").checked, rubro:$("c-rub").value.trim() || null, localidad:$("c-loc").value.trim() || null, direccion:$("c-dirc").value.trim() || null, descripcion:$("c-desc").value.trim() || null, updated_at:new Date().toISOString()};
   $("c-save").disabled = true;
   try{
     const d = await api("nexo_club_config?on_conflict=cliente_id", {method:"POST", headers:{Prefer:"resolution=merge-duplicates,return=representation"}, body:JSON.stringify(row)});
     CFG = d[0]; llenar(); toast("Guardado ✓");
   }catch(e){ toast(/duplicate|unique/i.test(e.message) ? "Esa dirección ya la usa otro comercio, elegí otra" : "No se pudo guardar: " + e.message); }
   $("c-save").disabled = false;
+};
+
+// ---------- logo ----------
+let LOGO = "";
+function pintarLogo(){ const i = $("c-logoimg"); if(LOGO){ i.src = LOGO; i.style.display = ""; $("c-logox").style.display = ""; } else { i.removeAttribute("src"); i.style.display = "none"; $("c-logox").style.display = "none"; } }
+$("c-logox").onclick = () => { LOGO = ""; pintarLogo(); toast("Logo quitado: tocá Guardar"); };
+$("c-logof").onchange = async ev => {
+  const f = ev.target.files[0]; if(!f) return;
+  if(!/^image\/(png|jpeg|webp)$/.test(f.type)) return toast("Usá una imagen JPG, PNG o WEBP");
+  if(f.size > 5*1024*1024) return toast("La imagen pesa más de 5 MB");
+  if(sesion && sesion.expires_at - Date.now() < 120000) await renovar();
+  const ext = f.type.split("/")[1].replace("jpeg", "jpg"), path = `${CLI.id}/club_logo_${Date.now()}.${ext}`;
+  toast("Subiendo logo…");
+  try{
+    const r = await fetch(`${SB_URL}/storage/v1/object/productos/${path}`, {method:"POST", headers:{apikey:SB_KEY, Authorization:"Bearer " + sesion.access_token, "Content-Type":f.type, "x-upsert":"true"}, body:f});
+    if(!r.ok) throw new Error("Error " + r.status);
+    LOGO = `${SB_URL}/storage/v1/object/public/productos/${path}`; pintarLogo(); toast("Logo cargado: tocá Guardar");
+  }catch(e){ toast("No se pudo subir el logo: " + e.message); }
+  ev.target.value = "";
 };
 
 // ---------- PDFs ----------

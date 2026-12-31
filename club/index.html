@@ -3,14 +3,18 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Club de beneficios</title><!-- v1.1.0 -->
+<title>Club de beneficios</title><!-- v1.2.0 -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-:root{--c:#2563eb;--tx:#0f172a;--mu:#64748b;--bd:#e2e8f0}
+:root{--c:#2563eb;--b:#2563eb;--bt:#fff;--ht:#fff;--bg:#fff;--tx:#0f172a;--mu:#64748b;--bd:#e2e8f0}
 *{box-sizing:border-box}
 body{margin:0;font-family:Inter,system-ui,sans-serif;background:#f1f5f9;color:var(--tx);min-height:100vh}
-.wrap{max-width:460px;margin:0 auto;min-height:100vh;background:#fff;display:flex;flex-direction:column}
-.top{background:var(--c);color:#fff;padding:28px 22px 22px;text-align:center}
+.wrap{max-width:460px;margin:0 auto;min-height:100vh;background:var(--bg);display:flex;flex-direction:column}
+.logo{width:76px;height:76px;border-radius:50%;object-fit:cover;background:#fff;border:3px solid rgba(255,255,255,.7);margin-bottom:8px}
+.redes{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:16px}
+.red{background:#fff;border:1px solid var(--bd);border-radius:99px;padding:8px 14px;font-size:13px;font-weight:600;color:#0f172a;text-decoration:none}
+
+.top{background:var(--c);color:var(--ht);padding:28px 22px 22px;text-align:center}
 .top .neg{font-weight:800;font-size:20px}
 .top .sub{opacity:.9;font-size:13px;margin-top:4px}
 .body{padding:22px;flex:1}
@@ -21,7 +25,7 @@ input[type=text],input[type=tel],input[type=email]{width:100%;padding:13px 14px;
 input:focus{outline:2px solid var(--c);border-color:transparent}
 .check{display:flex;gap:10px;align-items:flex-start;font-size:13px;color:#334155;margin-top:14px;line-height:1.4}
 .check input{margin-top:2px;width:18px;height:18px;accent-color:var(--c)}
-.btn{display:block;width:100%;background:var(--c);color:#fff;border:0;padding:15px;border-radius:12px;font:700 16px Inter;cursor:pointer;margin-top:18px}
+.btn{display:block;width:100%;background:var(--b);color:var(--bt);border:0;padding:15px;border-radius:12px;font:700 16px Inter;cursor:pointer;margin-top:18px}
 .btn:disabled{opacity:.6}
 .err{color:#dc2626;font-size:14px;margin-top:10px;min-height:18px}
 .big{font-size:64px;text-align:center;margin-top:10px}
@@ -44,7 +48,7 @@ input:focus{outline:2px solid var(--c);border-color:transparent}
 </head>
 <body>
 <div class="wrap">
-  <div class="top"><div class="neg" id="neg">Club de beneficios</div><div class="sub">Club de clientes</div></div>
+  <div class="top"><img class="logo" id="logo" alt="" style="display:none"><div class="neg" id="neg">Club de beneficios</div><div class="sub">Club de clientes</div></div>
   <div class="body" id="body"><div class="loading">Cargando…</div></div>
   <div class="foot">Tus datos se usan solo para este club. <a href="#" id="verpriv">Privacidad</a> · Nexo Software</div>
 </div>
@@ -64,6 +68,23 @@ const COD = (qs.get("c") || "").toUpperCase();
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let INFO = null, EMAIL = "";
+function redUrl(t, v){
+  v = String(v || "").trim(); if(!v) return "";
+  if(/^https?:\/\//i.test(v)) return v;
+  const u = v.replace(/^@/, "");
+  if(t === "instagram") return "https://instagram.com/" + u;
+  if(t === "facebook") return "https://facebook.com/" + u;
+  if(t === "tiktok") return "https://www.tiktok.com/@" + u;
+  return "https://" + v;
+}
+function redesHtml(r){
+  if(!r) return "";
+  const L = [["instagram","📷 Instagram"],["facebook","👍 Facebook"],["tiktok","🎵 TikTok"],["web","🌐 Web"]];
+  const h = L.filter(([k]) => r[k]).map(([k, n]) => `<a class="red" href="${esc(redUrl(k, r[k]))}" target="_blank" rel="noopener">${n}</a>`).join("");
+  return h ? `<div class="redes">${h}</div>` : "";
+}
+function txtSobre(hex){ try{ const h = hex.replace("#",""); const [r,g,b] = [0,2,4].map(i => parseInt(h.substr(i,2),16)/255); return (0.299*r + 0.587*g + 0.114*b) > 0.62 ? "#0f172a" : "#ffffff"; }catch(e){ return "#ffffff"; } }
+
 
 async function rpc(fn, args){
   const r = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, {method:"POST", headers:{apikey:SB_KEY, Authorization:"Bearer "+SB_KEY, "Content-Type":"application/json"}, body:JSON.stringify(args)});
@@ -91,7 +112,7 @@ function formulario(){
     <label class="check"><input type="checkbox" id="mk" checked> <span>Quiero recibir ofertas y novedades.</span></label>
     <div class="err" id="err"></div>
     <button class="btn" id="b">${INFO.modo === "puntos" ? "Sumar mis puntos" : "Obtener mi beneficio"}</button>
-  </form>`;
+  </form>${redesHtml(INFO.redes)}`;
   document.querySelectorAll(".vp").forEach(a => a.onclick = ev => { ev.preventDefault(); $("modal").classList.add("on"); });
   $("f").onsubmit = enviar;
 }
@@ -124,6 +145,7 @@ function exito(r){
   if(r.whatsapp_url) h += `<a class="wa" href="${esc(r.whatsapp_url)}" target="_blank" rel="noopener">💬 Escribinos por WhatsApp</a>`;
   if(r.google) h += `<div class="gbox"><b>¿Nos contás cómo te fue?</b><div style="font-size:13px;color:var(--mu);margin-top:4px">Tu opinión nos ayuda a mejorar. Es opcional: tu beneficio ya es tuyo, opines o no.</div><a class="gbtn" id="g" href="${esc(r.google)}" target="_blank" rel="noopener">⭐ Opinar en Google</a></div>`;
   if(INFO.ofrece_cuenta) h += `<a class="btn" style="text-decoration:none;text-align:center;background:#4f46e5" href="mi.html?e=${encodeURIComponent(EMAIL)}">📲 Creá tu cuenta y tené tus cupones siempre a mano</a><p class="lead center" style="font-size:12px;margin-top:6px">Gratis. Ves tus puntos y cupones de todos los comercios adheridos.</p>`;
+  h += redesHtml(INFO.redes);
   $("body").innerHTML = h;
   const g = $("g"); if(g) g.onclick = () => { rpc("nexo_club_google_click", {p_slug:SLUG}).catch(()=>{}); };
 }
@@ -133,7 +155,11 @@ async function iniciar(){
   try{ INFO = await rpc("nexo_club_info", {p_slug:SLUG, p_codigo:COD || null}); }
   catch(e){ return mensaje("📶", "Sin conexión", "Revisá tu conexión y volvé a abrir el link."); }
   if(!INFO || !INFO.ok) return mensaje("😕", "Club no disponible", "Este club no existe o está pausado.");
-  document.documentElement.style.setProperty("--c", INFO.color || "#2563eb");
+  const st = document.documentElement.style;
+  st.setProperty("--c", INFO.color || "#2563eb"); st.setProperty("--ht", txtSobre(INFO.color || "#2563eb"));
+  st.setProperty("--b", INFO.color_boton || INFO.color || "#2563eb"); st.setProperty("--bt", txtSobre(INFO.color_boton || INFO.color || "#2563eb"));
+  st.setProperty("--bg", INFO.color_fondo || "#ffffff"); document.body.style.background = INFO.color_fondo || "#f1f5f9";
+  if(INFO.logo){ $("logo").src = INFO.logo; $("logo").style.display = ""; }
   $("neg").textContent = INFO.nombre; $("pnom").textContent = INFO.nombre; document.title = INFO.nombre + " · Club";
   if(INFO.modo === "puntos"){
     if(INFO.codigo_estado === "usado") return mensaje("✅", "Este folleto ya fue usado", "Cada folleto se puede usar una sola vez. Si creés que es un error, escribile al comercio.");
