@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nexo Club · Panel</title><!-- v1.3.0 -->
+<title>Nexo Club · Panel</title><!-- v1.3.1 -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
@@ -80,6 +80,8 @@ th{font-size:11px;color:var(--mu);text-transform:uppercase;letter-spacing:.4px}
   <h2>Entrar</h2><p class="sub">Usá tu usuario de NEXO.</p>
   <form id="flogin"><label>Email</label><input id="lemail" type="email" autocomplete="email"><label>Clave</label><input id="lpass" type="password" autocomplete="current-password">
   <div class="err" id="lerr" style="color:#dc2626;font-size:13px;margin-top:8px"></div><button class="btn" style="width:100%;margin-top:12px">Entrar</button></form>
+  <div style="text-align:center;margin-top:12px"><a href="#" id="olvide" style="font-size:13px;color:var(--c)">¿Olvidaste tu clave?</a></div>
+  <div id="lok" style="font-size:13px;color:#166534;margin-top:8px;text-align:center"></div>
 </section>
 
 <section class="view" id="v-config">
@@ -217,6 +219,15 @@ $("flogin").onsubmit = async ev => {
   const {ok, d} = await auth("password", {email:$("lemail").value.trim(), password:$("lpass").value});
   if(!ok) return $("lerr").textContent = "Email o clave incorrectos.";
   guardarSesion(sesionDe(d)); iniciar();
+};
+$("olvide").onclick = async ev => {
+  ev.preventDefault(); $("lerr").textContent = ""; $("lok").textContent = "";
+  const email = $("lemail").value.trim().toLowerCase();
+  if(!/^\S+@\S+\.\S+$/.test(email)) return $("lerr").textContent = "Escribí tu email arriba y tocá de nuevo \"¿Olvidaste tu clave?\".";
+  const destino = location.origin + location.pathname.replace(/club\/[^/]*$/, "");
+  const r = await fetch(`${SB_URL}/auth/v1/recover?redirect_to=${encodeURIComponent(destino)}`, {method:"POST", headers:{apikey:SB_KEY, "Content-Type":"application/json"}, body:JSON.stringify({email})});
+  if(r.status === 429) return $("lerr").textContent = "Pediste muchos emails. Esperá unos minutos.";
+  $("lok").textContent = "Si ese email tiene cuenta, te mandamos un link para elegir una clave nueva. Abrilo en esta misma compu o celular. Después volvé a esta página y entrá con la clave nueva.";
 };
 document.querySelectorAll("#nav button").forEach(b => b.onclick = () => {
   if(b.dataset.v === "salir"){ guardarSesion(null); location.reload(); return; }
