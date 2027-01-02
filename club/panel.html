@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nexo Club · Panel</title><!-- v1.4.1 -->
+<title>Nexo Club · Panel</title><!-- v1.5.0 -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
@@ -56,6 +56,8 @@ th{font-size:11px;color:var(--mu);text-transform:uppercase;letter-spacing:.4px}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 18px;border-radius:10px;font-size:14px;opacity:0;transition:.3s;pointer-events:none;z-index:9}
 .toast.on{opacity:1}
 .note{font-size:12px;color:var(--mu);background:#fffbeb;border:1px solid #fde68a;padding:10px;border-radius:8px;margin-top:12px}
+.stamps{display:inline-flex;gap:3px;vertical-align:middle}.stamps i{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--c);display:inline-block}.stamps i.on{background:var(--c)}
+#cam{width:100%;max-width:360px;border-radius:12px;background:#000;display:none;margin-top:10px}
 .res{margin-top:12px;padding:14px;border-radius:10px;font-weight:600}
 .res.ok{background:#dcfce7;color:#166534}.res.mal{background:#fee2e2;color:#991b1b}
 #login{max-width:380px;margin:80px auto}
@@ -90,7 +92,7 @@ th{font-size:11px;color:var(--mu);text-transform:uppercase;letter-spacing:.4px}
     <div class="card">
       <h2>Tu club</h2><p class="sub">Esto ve tu cliente al escanear el QR.</p>
       <label>Tipo de club</label>
-      <select id="c-modo"><option value="puntos">Nexo Puntos · folleto con QR en tus envíos</option><option value="club">Club Local · cartel con QR en el mostrador</option></select>
+      <select id="c-modo"><option value="puntos">Nexo Puntos · folleto con QR en tus envíos</option><option value="club">Club Local · cartel con QR en el mostrador</option><option value="sellos">Tarjeta de sellos · "5 compras y la 6ª gratis"</option></select>
       <label>Nombre del negocio</label><input id="c-nom" maxlength="60">
       <label>Dirección del club (solo letras, números y guiones)</label><input id="c-slug" maxlength="40" placeholder="mi-negocio">
       <div class="two"><div><label>Color</label><input id="c-col" type="color" style="height:40px;padding:3px"></div>
@@ -105,9 +107,19 @@ th{font-size:11px;color:var(--mu);text-transform:uppercase;letter-spacing:.4px}
         <label class="opt"><input type="checkbox" id="c-up"> Descuento en la próxima compra</label>
         <div class="two"><div><label>% esta compra</label><input id="c-da" type="number" min="1" max="90"></div><div><label>% próxima compra</label><input id="c-dp" type="number" min="1" max="90"></div></div>
         <label>Días de validez del cupón de próxima compra</label><input id="c-dias" type="number" min="1" max="365">
+      </div>
+      <div id="box-sellos">
+        <div class="two"><div><label>Sellos para el premio</label><input id="c-sm" type="number" min="2" max="50"></div><div><label>Sellos de regalo al sumarse</label><input id="c-sb" type="number" min="0" max="10"></div></div>
+        <label>Premio al completar la tarjeta</label><input id="c-spr" maxlength="60" placeholder="Un café gratis">
+        <div class="note" style="margin-top:8px">En caja escaneás el QR del cliente y tocás "+1 sello". Al completar la tarjeta se genera solo un cupón PREMIO (válido 60 días).</div>
+      </div>
+      <div id="box-google">
         <label>Link para opinar en Google (de tu Perfil de Empresa)</label><input id="c-g" placeholder="https://g.page/r/.../review">
         <label class="opt"><input type="checkbox" id="c-gon"> Invitar a opinar en Google (opcional para el cliente)</label>
       </div>
+      <h3 style="font-size:14px;margin:18px 0 4px">Cumpleaños</h3>
+      <label class="opt"><input type="checkbox" id="c-cu"> Pedir la fecha de cumpleaños y regalar un cupón ese día</label>
+      <div class="two"><div><label>% OFF de cumpleaños</label><input id="c-cud" type="number" min="1" max="100"></div><div><label>Días para usarlo</label><input id="c-cuv" type="number" min="1" max="60"></div></div>
       <h3 style="font-size:14px;margin:18px 0 4px">Personalización</h3>
       <div class="row" style="align-items:center"><img id="c-logoimg" style="width:64px;height:64px;border-radius:50%;object-fit:cover;border:1px solid var(--bd);display:none" alt="">
         <div><label style="margin-top:0">Logo (JPG, PNG o WEBP, hasta 5 MB)</label><input type="file" id="c-logof" accept="image/png,image/jpeg,image/webp" style="padding:6px">
@@ -166,8 +178,10 @@ th{font-size:11px;color:var(--mu);text-transform:uppercase;letter-spacing:.4px}
 
 <section class="view" id="v-caja">
   <div class="grid">
-    <div class="card"><h2>Validar cupón</h2><p class="sub">Escribí el código que te muestra el cliente (HOY-… o PROX-…).</p>
-      <div class="row"><input id="v-cod" class="mono" placeholder="PROX-ABC12" style="text-transform:uppercase;flex:1"><button class="btn" id="v-btn">Validar</button></div><div id="v-res"></div></div>
+    <div class="card"><h2>Escanear o validar</h2><p class="sub">Escaneá el QR del cliente (su tarjeta o un cupón) o escribí el código.</p>
+      <button class="btn ok" id="v-scan">📷 Escanear con la cámara</button>
+      <video id="cam" playsinline muted></video>
+      <div class="row" style="margin-top:10px"><input id="v-cod" class="mono" placeholder="S-ABC1234 o PROX-ABC12" style="text-transform:uppercase;flex:1"><button class="btn" id="v-btn">Buscar</button></div><div id="v-res"></div></div>
     <div class="card"><h2>Canjear puntos</h2><p class="sub">Buscá al cliente por celular.</p>
       <div class="row"><input id="p-cel" placeholder="Celular" style="flex:1"><button class="btn sec" id="p-buscar">Buscar</button></div><div id="p-res"></div></div>
   </div>
@@ -177,11 +191,15 @@ th{font-size:11px;color:var(--mu);text-transform:uppercase;letter-spacing:.4px}
   <div class="row" style="justify-content:space-between"><h2 style="margin:0;font-size:17px" id="mc-tit">Cliente</h2><button class="btn sec sm" id="mc-x">Cerrar</button></div>
   <div class="two"><div><label>Nombre y apellido</label><input id="mc-nom" maxlength="80"></div><div><label>Celular</label><input id="mc-cel" maxlength="20"></div></div>
   <label>Email</label><input id="mc-mail" maxlength="120">
+  <div class="two"><div><label>Cumpleaños: día</label><input id="mc-cd" type="number" min="1" max="31"></div><div><label>Mes (1 a 12)</label><input id="mc-cm" type="number" min="1" max="12"></div></div>
   <label class="opt"><input type="checkbox" id="mc-promo"> Acepta recibir promociones</label>
   <label class="opt" id="mc-consbox"><input type="checkbox" id="mc-cons"> El cliente aceptó que guardemos sus datos (Ley 25.326)</label>
   <label class="opt" id="mc-bienbox"><input type="checkbox" id="mc-bien" checked> Darle los cupones de bienvenida</label>
   <div class="row" style="margin-top:10px"><button class="btn" id="mc-save">Guardar</button><span id="mc-msg" style="font-size:13px;color:var(--mu)"></span></div>
   <div id="mc-extra">
+    <div id="mc-sbox"><h3>Sellos <span id="mc-sellos" style="color:var(--c)"></span></h3>
+    <div class="row"><button class="btn ok sm" id="mc-s1">+1 sello</button><button class="btn sec sm" id="mc-s2">+2 sellos</button></div></div>
+    <div class="mono" style="font-size:12px;color:var(--mu);margin-top:10px" id="mc-cod"></div>
     <h3>Puntos <span id="mc-saldo" style="color:var(--c)"></span></h3>
     <div class="row"><input id="mc-pts" type="number" placeholder="Cantidad" style="width:110px"><input id="mc-nota" placeholder="Motivo (opcional)" style="flex:1"><button class="btn ok sm" id="mc-sumar">Sumar</button><button class="btn sec sm" id="mc-restar">Descontar</button></div>
     <h3>Dar un cupón</h3>
@@ -251,13 +269,14 @@ const slugify = s => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g
 function linkClub(cod){ return BASE + "?s=" + encodeURIComponent(CFG ? CFG.slug : "") + (cod ? "&c=" + encodeURIComponent(cod) : ""); }
 function qrData(text, cell){ const q = qrcode(0, "M"); q.addData(text); q.make(); return q.createDataURL(cell || 6, 2); }
 function pintarModo(){ const m = $("c-modo").value; $("box-puntos").style.display = m === "puntos" ? "" : "none"; $("box-club").style.display = m === "club" ? "" : "none";
-  $("mat-puntos").style.display = m === "puntos" ? "" : "none"; $("mat-club").style.display = m === "club" ? "" : "none"; }
+  $("box-sellos").style.display = m === "sellos" ? "" : "none"; $("box-google").style.display = m === "puntos" ? "none" : "";
+  $("mat-puntos").style.display = m === "puntos" ? "" : "none"; $("mat-club").style.display = m === "puntos" ? "none" : ""; }
 $("c-modo").onchange = pintarModo;
 $("c-nom").oninput = () => { if(!CFG) $("c-slug").value = slugify($("c-nom").value); };
 function llenar(){
   const c = CFG || {modo:"puntos", nombre_publico:CLI.nombre || "", slug:slugify(CLI.nombre || ""), color:"#2563eb", whatsapp:"", puntos_regalo:100,
     texto_folleto:"Sumá tus puntos y usalos en tu próxima compra.", wa_mensaje:"Hola! Soy {nombre}, me registré con el código {codigo}.",
-    usa_ahora:true, desc_ahora:10, usa_proxima:true, desc_proxima:15, dias_validez:30, google_url:"", google_on:false, activo:true, ofrece_cuenta:true, en_directorio:false, rubro:"", localidad:"", direccion:"", descripcion:"", color_boton:"", color_fondo:"#ffffff", logo_url:"", instagram:"", facebook:"", tiktok:"", web:""};
+    usa_ahora:true, desc_ahora:10, usa_proxima:true, desc_proxima:15, dias_validez:30, google_url:"", google_on:false, activo:true, ofrece_cuenta:true, en_directorio:false, rubro:"", localidad:"", direccion:"", descripcion:"", color_boton:"", color_fondo:"#ffffff", logo_url:"", instagram:"", facebook:"", tiktok:"", web:"", sellos_meta:5, sellos_premio:"Un café gratis", sellos_bienvenida:1, cumple_on:false, cumple_desc:20, cumple_dias:7};
   $("c-modo").value = c.modo; $("c-nom").value = c.nombre_publico; $("c-slug").value = c.slug; $("c-col").value = c.color; $("c-wa").value = c.whatsapp || "";
   $("c-pts").value = c.puntos_regalo; $("c-txt").value = c.texto_folleto || ""; $("c-wamsg").value = c.wa_mensaje || "";
   $("c-ua").checked = c.usa_ahora; $("c-da").value = c.desc_ahora; $("c-up").checked = c.usa_proxima; $("c-dp").value = c.desc_proxima; $("c-dias").value = c.dias_validez;
@@ -265,6 +284,8 @@ function llenar(){
   $("c-colb").value = c.color_boton || c.color; $("c-colf").value = c.color_fondo || "#ffffff"; LOGO = c.logo_url || ""; pintarLogo();
   $("c-ig").value = c.instagram || ""; $("c-fb").value = c.facebook || ""; $("c-tt").value = c.tiktok || ""; $("c-web").value = c.web || "";
   $("c-cta").checked = c.ofrece_cuenta; $("c-dir").checked = c.en_directorio; $("c-rub").value = c.rubro || ""; $("c-loc").value = c.localidad || ""; $("c-dirc").value = c.direccion || ""; $("c-desc").value = c.descripcion || "";
+  $("c-sm").value = c.sellos_meta; $("c-spr").value = c.sellos_premio || ""; $("c-sb").value = c.sellos_bienvenida;
+  $("c-cu").checked = c.cumple_on; $("c-cud").value = c.cumple_desc; $("c-cuv").value = c.cumple_dias;
   document.documentElement.style.setProperty("--c", c.color); pintarModo(); pintarLink();
 }
 function pintarLink(){
@@ -280,7 +301,9 @@ $("c-save").onclick = async () => {
   const row = {cliente_id:CLI.id, slug, modo:$("c-modo").value, nombre_publico:$("c-nom").value.trim(), color:$("c-col").value, whatsapp:$("c-wa").value.replace(/\D/g, "") || null,
     puntos_regalo:+$("c-pts").value || 100, texto_folleto:$("c-txt").value.trim(), wa_mensaje:$("c-wamsg").value.trim(),
     usa_ahora:$("c-ua").checked, desc_ahora:+$("c-da").value || 10, usa_proxima:$("c-up").checked, desc_proxima:+$("c-dp").value || 15,
-    dias_validez:+$("c-dias").value || 30, google_url:$("c-g").value.trim() || null, google_on:$("c-gon").checked, activo:$("c-act").checked, color_boton:$("c-colb").value, color_fondo:$("c-colf").value, logo_url:LOGO || null, instagram:$("c-ig").value.trim() || null, facebook:$("c-fb").value.trim() || null, tiktok:$("c-tt").value.trim() || null, web:$("c-web").value.trim() || null, ofrece_cuenta:$("c-cta").checked, en_directorio:$("c-dir").checked, rubro:$("c-rub").value.trim() || null, localidad:$("c-loc").value.trim() || null, direccion:$("c-dirc").value.trim() || null, descripcion:$("c-desc").value.trim() || null, updated_at:new Date().toISOString()};
+    dias_validez:+$("c-dias").value || 30, google_url:$("c-g").value.trim() || null, google_on:$("c-gon").checked, activo:$("c-act").checked, color_boton:$("c-colb").value, color_fondo:$("c-colf").value, logo_url:LOGO || null, instagram:$("c-ig").value.trim() || null, facebook:$("c-fb").value.trim() || null, tiktok:$("c-tt").value.trim() || null, web:$("c-web").value.trim() || null, ofrece_cuenta:$("c-cta").checked, en_directorio:$("c-dir").checked, rubro:$("c-rub").value.trim() || null, localidad:$("c-loc").value.trim() || null, direccion:$("c-dirc").value.trim() || null, descripcion:$("c-desc").value.trim() || null,
+    sellos_meta:Math.min(50, Math.max(2, +$("c-sm").value || 5)), sellos_premio:$("c-spr").value.trim() || "Un premio", sellos_bienvenida:Math.min(10, Math.max(0, parseInt($("c-sb").value, 10) || 0)),
+    cumple_on:$("c-cu").checked, cumple_desc:Math.min(100, Math.max(1, +$("c-cud").value || 20)), cumple_dias:Math.min(60, Math.max(1, +$("c-cuv").value || 7)), updated_at:new Date().toISOString()};
   $("c-save").disabled = true;
   try{
     const d = await api("nexo_club_config?on_conflict=cliente_id", {method:"POST", headers:{Prefer:"resolution=merge-duplicates,return=representation"}, body:JSON.stringify(row)});
@@ -359,33 +382,35 @@ $("m-cartel").onclick = () => {
   doc.setFillColor(r,g,b); doc.rect(0, 0, W, H*0.36, "F"); doc.setTextColor(255);
   doc.setFont("helvetica","bold"); doc.setFontSize(W*0.1); doc.text(CFG.nombre_publico.toUpperCase().slice(0,26), cx, H*0.08, {align:"center"});
   doc.setFontSize(W*0.2); doc.text("Sumate a", cx, H*0.18, {align:"center"}); doc.text("nuestro club", cx, H*0.26, {align:"center"});
-  const p = []; if(CFG.usa_ahora) p.push(CFG.desc_ahora + "% OFF hoy"); if(CFG.usa_proxima) p.push(CFG.desc_proxima + "% en tu próxima compra");
+  const p = []; if(CFG.modo === "sellos") p.push(`Juntá ${CFG.sellos_meta} sellos y llevate ${CFG.sellos_premio}`); else { if(CFG.usa_ahora) p.push(CFG.desc_ahora + "% OFF hoy"); if(CFG.usa_proxima) p.push(CFG.desc_proxima + "% en tu próxima compra"); }
   doc.setFont("helvetica","normal"); doc.setFontSize(W*0.085); doc.text(p.join(" + "), cx, H*0.33, {align:"center", maxWidth:W*0.9});
   const q = W*0.58; doc.addImage(qrData(linkClub(), 10), "PNG", cx - q/2, H*0.41, q, q);
   doc.setTextColor(15,23,42); doc.setFont("helvetica","bold"); doc.setFontSize(W*0.12); doc.text("Escaneá y registrate", cx, H*0.41 + q + H*0.07, {align:"center"});
   doc.setFont("helvetica","normal"); doc.setFontSize(W*0.06); doc.setTextColor(100,116,139);
-  doc.text("Beneficio por registro. Un cupón por persona. Válido presentando el código en caja.", cx, H - H*0.04, {align:"center", maxWidth:W*0.9});
+  doc.text(CFG.modo === "sellos" ? "Mostrá tu tarjeta en caja en cada compra para sumar un sello." : "Beneficio por registro. Un cupón por persona. Válido presentando el código en caja.", cx, H - H*0.04, {align:"center", maxWidth:W*0.9});
   doc.save(`cartel-${CFG.slug}.pdf`);
 };
 
 // ---------- socios ----------
 async function cargarSocios(){
   try{
-    SOCIOS = await api("nexo_club_socios?select=id,nombre,celular,email,puntos,acepta_promos,created_at&order=created_at.desc&limit=5000");
+    SOCIOS = await api("nexo_club_socios?select=id,nombre,celular,email,puntos,sellos,codigo,cumple_dia,cumple_mes,acepta_promos,created_at&order=created_at.desc&limit=5000");
     const puntos = !CFG || CFG.modo === "puntos";
-    $("th-pts").textContent = puntos ? "Puntos" : "Origen";
+    const sel = CFG && CFG.modo === "sellos";
+    $("th-pts").textContent = puntos ? "Puntos" : sel ? "Sellos" : "Origen";
     $("k1").textContent = SOCIOS.length; $("k4").textContent = SOCIOS.filter(s => s.acepta_promos).length;
     if(puntos){
       $("k2l").textContent = "Puntos vigentes"; $("k2").textContent = SOCIOS.reduce((a,s) => a + s.puntos, 0);
       const c = await api("nexo_club_codigos?select=usado_at&limit=10000"); $("k3l").textContent = "Folletos usados";
       $("k3").textContent = c.length ? Math.round(c.filter(x => x.usado_at).length / c.length * 100) + "%" : "0%";
     }
-    const todos = await api("nexo_club_cupones?select=codigo,socio_id,tipo,porcentaje,vence,usado_at&order=created_at.desc&limit=10000");
+    const todos = await api("nexo_club_cupones?select=codigo,socio_id,tipo,porcentaje,detalle,vence,usado_at&order=created_at.desc&limit=10000");
     CUPONES = {}; todos.forEach(x => (CUPONES[x.socio_id] = CUPONES[x.socio_id] || []).push(x));
     if(!puntos){
       const k = todos;
       $("k2l").textContent = "Cupones activos"; const hoy = new Date().toISOString().slice(0,10); $("k2").textContent = k.filter(x => !x.usado_at && !(x.vence && x.vence < hoy)).length;
-      $("k3l").textContent = "Abrieron Google"; $("k3").textContent = CFG.google_clicks || 0;
+      if(sel){ $("k3l").textContent = "Premios ganados"; $("k3").textContent = k.filter(x => x.tipo === "premio").length; }
+      else { $("k3l").textContent = "Abrieron Google"; $("k3").textContent = CFG.google_clicks || 0; }
     }
     pintarSocios();
   }catch(e){ toast("No se pudieron cargar los clientes: " + e.message); }
@@ -394,24 +419,34 @@ function pintarSocios(){
   const q = $("s-q").value.toLowerCase(); const puntos = !CFG || CFG.modo === "puntos";
   const rows = SOCIOS.filter(s => (s.nombre + s.celular + (s.email || "")).toLowerCase().includes(q));
   $("s-body").innerHTML = rows.length ? rows.map(s => `<tr><td><b>${esc(s.nombre)}</b></td><td>${esc(s.celular)}</td><td>${esc(s.email)}</td><td>${new Date(s.created_at).toLocaleDateString("es-AR")}</td>
-    <td>${puntos ? "<b>" + s.puntos + "</b>" : "Club"}</td><td>${cuponesHtml(s.id)}</td><td>${s.acepta_promos ? '<span class="pill">Sí</span>' : '<span class="pill no">No</span>'}</td>
+    <td>${puntos ? "<b>" + s.puntos + "</b>" : (CFG && CFG.modo === "sellos") ? stampsHtml(s.sellos) + ` <button class="btn ok sm" data-sello="${s.id}">+1</button>` : "Club"}</td><td>${cuponesHtml(s.id)}</td><td>${s.acepta_promos ? '<span class="pill">Sí</span>' : '<span class="pill no">No</span>'}</td>
     <td style="white-space:nowrap"><button class="btn sec sm" data-ges="${s.id}">Gestionar</button> <a class="btn ok sm" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${s.celular.startsWith("54") ? s.celular : "549" + s.celular}">WhatsApp</a></td></tr>`).join("")
     : `<tr><td colspan="8" style="text-align:center;color:var(--mu);padding:30px">Todavía no hay clientes</td></tr>`;
   $("s-body").querySelectorAll("[data-ges]").forEach(b => b.onclick = () => abrirCliente(SOCIOS.find(x => x.id === b.dataset.ges)));
+  $("s-body").querySelectorAll("[data-sello]").forEach(b => b.onclick = () => darSello(b.dataset.sello, 1, b));
   $("s-body").querySelectorAll("[data-usar]").forEach(b => b.onclick = async () => {
     b.disabled = true;
     try{ const r = await rpc("nexo_club_usar_cupon", {p_codigo:b.dataset.usar});
-      toast(r.ok ? `✅ ${b.dataset.usar}: ${r.porcentaje}% OFF aplicado` : `❌ ${b.dataset.usar}: ${r.error === "usado" ? "ya fue usado" : r.error === "vencido" ? "vencido" : "no válido"}`);
+      toast(r.ok ? `✅ ${b.dataset.usar}: ${r.detalle || r.porcentaje + "% OFF"} aplicado` : `❌ ${b.dataset.usar}: ${r.error === "usado" ? "ya fue usado" : r.error === "vencido" ? "vencido" : "no válido"}`);
       cargarSocios();
     }catch(e){ toast(e.message); b.disabled = false; }
   });
+}
+function stampsHtml(n){ const m = CFG ? CFG.sellos_meta : 5; return `<span class="stamps" title="${n} de ${m}">${Array.from({length:m}, (_,i) => `<i class="${i < n ? "on" : ""}"></i>`).join("")}</span> <b>${n}/${m}</b>`; }
+async function darSello(id, n, btn){
+  if(btn) btn.disabled = true;
+  try{
+    const r = await rpc("nexo_club_sumar_sello", {p_socio:id, p_cantidad:n});
+    toast(r.premios && r.premios.length ? `🎉 ¡${r.socio} completó la tarjeta! Cupón ${r.premios.map(p => p.codigo).join(", ")}: ${r.premios[0].detalle}` : `Sello sumado · ${r.socio}: ${r.sellos}/${r.meta}`);
+    await cargarSocios(); return r;
+  }catch(e){ toast(e.message); if(btn) btn.disabled = false; }
 }
 function cuponesHtml(id){
   const hoy = new Date().toISOString().slice(0,10), l = CUPONES[id] || [];
   if(!l.length) return '<span style="color:var(--mu)">—</span>';
   return l.map(k => { const venc = k.vence && k.vence < hoy, activo = !k.usado_at && !venc;
     const det = k.usado_at ? "usado " + new Date(k.usado_at).toLocaleDateString("es-AR") : venc ? "vencido" : (k.tipo === "ahora" ? "hoy" : "vence " + new Date(k.vence + "T12:00").toLocaleDateString("es-AR"));
-    return `<div class="cup${activo ? "" : " off"}"><span class="k">${esc(k.codigo)}</span><b>${k.porcentaje}%</b><small>${det}</small>${activo ? `<button class="btn ok sm" data-usar="${esc(k.codigo)}">Usar</button>` : ""}</div>`; }).join("");
+    return `<div class="cup${activo ? "" : " off"}"><span class="k">${esc(k.codigo)}</span><b>${k.tipo === "premio" ? "🎁 " + esc(k.detalle || "Premio") : k.porcentaje + "%"}</b><small>${det}</small>${activo ? `<button class="btn ok sm" data-usar="${esc(k.codigo)}">Usar</button>` : ""}</div>`; }).join("");
 }
 $("s-q").oninput = pintarSocios;
 $("s-csv").onclick = () => {
@@ -429,6 +464,8 @@ function abrirCliente(s){
   $("mc-consbox").style.display = s ? "none" : ""; $("mc-cons").checked = false;
   $("mc-bienbox").style.display = !s && CFG && CFG.modo === "club" ? "" : "none";
   $("mc-extra").style.display = s ? "" : "none";
+  $("mc-cd").value = s && s.cumple_dia || ""; $("mc-cm").value = s && s.cumple_mes || "";
+  $("mc-sbox").style.display = s && CFG && CFG.modo === "sellos" ? "" : "none"; if(s){ $("mc-sellos").textContent = `· ${s.sellos}/${CFG ? CFG.sellos_meta : 5}`; $("mc-cod").textContent = "Código de socio: " + (s.codigo || ""); }
   if(s){ $("mc-saldo").textContent = "· saldo " + s.puntos; cargarHist(); }
   $("mcli").classList.add("on");
 }
@@ -438,7 +475,7 @@ async function cargarHist(){
   try{
     const m = await api(`nexo_club_movimientos?select=tipo,puntos,nota,created_at&socio_id=eq.${ACT.id}&order=created_at.desc&limit=50`);
     const k = (CUPONES[ACT.id] || []);
-    const items = m.map(x => ({f:x.created_at, t:`${x.puntos > 0 ? "+" : ""}${x.puntos} puntos · ${x.tipo}${x.nota ? " · " + x.nota : ""}`}))
+    const items = m.map(x => ({f:x.created_at, t:`${x.puntos > 0 ? "+" : ""}${x.puntos} ${x.tipo === "sello" || x.tipo === "premio" ? "sellos" : "puntos"} · ${x.tipo}${x.nota ? " · " + x.nota : ""}`}))
       .concat(k.map(x => ({f:x.usado_at || x.vence || "", t:`Cupón ${x.codigo} ${x.porcentaje}%${x.usado_at ? " · usado" : ""}`})));
     $("mc-hist").innerHTML = items.length ? items.map(i => `<div>${i.f ? new Date(i.f.length <= 10 ? i.f + "T12:00" : i.f).toLocaleDateString("es-AR") + " · " : ""}${esc(i.t)}</div>`).join("") : "Sin movimientos.";
   }catch(e){ $("mc-hist").textContent = "No se pudo cargar."; }
@@ -450,11 +487,11 @@ $("mc-save").onclick = async () => {
   if(mail && !/^\S+@\S+\.\S+$/.test(mail)) return toast("Email inválido");
   try{
     if(ACT){
-      await api(`nexo_club_socios?id=eq.${ACT.id}`, {method:"PATCH", body:JSON.stringify({nombre:nom, celular:cel, email:mail || null, acepta_promos:$("mc-promo").checked})});
+      await api(`nexo_club_socios?id=eq.${ACT.id}`, {method:"PATCH", body:JSON.stringify({nombre:nom, celular:cel, email:mail || null, acepta_promos:$("mc-promo").checked, ...cumpleDe()})});
       toast("Cliente actualizado ✓");
     } else {
       if(!$("mc-cons").checked) return toast("Confirmá que el cliente aceptó guardar sus datos");
-      const d = await api("nexo_club_socios", {method:"POST", headers:{Prefer:"return=representation"}, body:JSON.stringify({cliente_id:CLI.id, nombre:nom, celular:cel, email:mail || null, acepta_promos:$("mc-promo").checked, origen:"manual"})});
+      const d = await api("nexo_club_socios", {method:"POST", headers:{Prefer:"return=representation"}, body:JSON.stringify({cliente_id:CLI.id, nombre:nom, celular:cel, email:mail || null, acepta_promos:$("mc-promo").checked, origen:"manual", ...cumpleDe()})});
       if(CFG && CFG.modo === "club" && $("mc-bien").checked){
         const hoy = new Date(), prox = new Date(Date.now() + CFG.dias_validez*86400000), iso = x => x.toISOString().slice(0,10), rows = [];
         if(CFG.usa_ahora) rows.push({codigo:"HOY-" + randK(5), cliente_id:CLI.id, socio_id:d[0].id, tipo:"ahora", porcentaje:CFG.desc_ahora, vence:iso(hoy)});
@@ -466,6 +503,9 @@ $("mc-save").onclick = async () => {
     $("mcli").classList.remove("on"); cargarSocios();
   }catch(e){ toast(/duplicate|unique/i.test(e.message) ? "Ya hay un cliente con ese celular" : e.message); }
 };
+function cumpleDe(){ const d = parseInt($("mc-cd").value, 10), m = parseInt($("mc-cm").value, 10); return d >= 1 && d <= 31 && m >= 1 && m <= 12 ? {cumple_dia:d, cumple_mes:m} : {cumple_dia:null, cumple_mes:null}; }
+async function selloModal(n){ const r = await darSello(ACT.id, n); if(r){ ACT = SOCIOS.find(x => x.id === ACT.id) || ACT; $("mc-sellos").textContent = `· ${r.sellos}/${r.meta}`; cargarHist(); } }
+$("mc-s1").onclick = () => selloModal(1); $("mc-s2").onclick = () => selloModal(2);
 async function moverPuntos(signo){
   const n = Math.abs(parseInt($("mc-pts").value, 10)); if(!(n > 0)) return toast("Poné una cantidad");
   try{
@@ -491,15 +531,60 @@ $("mc-del").onclick = async () => {
 };
 
 // ---------- caja ----------
-$("v-btn").onclick = async () => {
-  const k = $("v-cod").value.trim(); if(!k) return;
+async function buscarCodigo(raw){
+  let k = String(raw || "").trim();
+  const m = k.match(/[?&]c=([A-Z0-9-]+)/i); if(m) k = m[1];
+  k = k.toUpperCase(); if(!k) return;
+  $("v-cod").value = k;
   try{
+    if(k.startsWith("S-")){
+      const d = await api(`nexo_club_socios?select=id,nombre,celular,email,puntos,sellos,codigo,cumple_dia,cumple_mes,acepta_promos,created_at&codigo=eq.${encodeURIComponent(k)}`);
+      if(!d.length) return $("v-res").innerHTML = `<div class="res mal">❌ No hay ningún socio con ese código.</div>`;
+      return pintarSocioCaja(d[0]);
+    }
     const r = await rpc("nexo_club_usar_cupon", {p_codigo:k});
     const M = {no_existe:"Ese código no existe.", usado:"Ya fue usado" + (r.usado_at ? " el " + new Date(r.usado_at).toLocaleString("es-AR") : "") + ".", vencido:"Está vencido."};
-    $("v-res").innerHTML = r.ok ? `<div class="res ok">✅ Válido: ${r.porcentaje}% OFF ${r.tipo === "ahora" ? "en esta compra" : "(próxima compra)"} · ${esc(r.socio)}. Quedó marcado como usado.</div>`
+    $("v-res").innerHTML = r.ok ? `<div class="res ok">✅ Válido: ${r.tipo === "premio" ? "🎁 " + esc(r.detalle || "Premio") : r.porcentaje + "% OFF " + (r.tipo === "ahora" ? "en esta compra" : r.tipo === "cumple" ? "de cumpleaños" : "(próxima compra)")} · ${esc(r.socio)}. Quedó marcado como usado.</div>`
       : `<div class="res mal">❌ ${M[r.error] || "No válido."}${r.socio ? " · " + esc(r.socio) : ""}</div>`;
     if(r.ok) $("v-cod").value = "";
   }catch(e){ $("v-res").innerHTML = `<div class="res mal">${esc(e.message)}</div>`; }
+}
+async function pintarSocioCaja(s){
+  if(!CUPONES[s.id]) try{ const t = await api(`nexo_club_cupones?select=codigo,socio_id,tipo,porcentaje,detalle,vence,usado_at&socio_id=eq.${s.id}&order=created_at.desc`); CUPONES[s.id] = t; }catch(e){}
+  const sel = CFG && CFG.modo === "sellos";
+  $("v-res").innerHTML = `<div class="res" style="background:#f8fafc;color:var(--tx)"><b style="font-size:16px">${esc(s.nombre)}</b> · ${esc(s.celular)}
+    <div style="margin:8px 0">${sel ? stampsHtml(s.sellos) : "<b>" + s.puntos + " puntos</b>"}</div>
+    ${sel ? `<div class="row"><button class="btn ok" id="cj-s1">+1 sello</button><button class="btn sec" id="cj-s2">+2</button></div>` : ""}
+    <div style="margin-top:10px;font-weight:400">${cuponesHtml(s.id)}</div></div>`;
+  $("v-res").querySelectorAll("[data-usar]").forEach(b => b.onclick = async () => { await buscarCodigo(b.dataset.usar); });
+  const go = async n => { const r = await darSello(s.id, n); if(r){ s.sellos = r.sellos; delete CUPONES[s.id]; await pintarSocioCaja(s); if(r.premios.length) $("v-res").insertAdjacentHTML("afterbegin", `<div class="res ok">🎉 ¡Completó la tarjeta! Ganó: ${esc(r.premios[0].detalle)} (cupón ${esc(r.premios.map(p => p.codigo).join(", "))})</div>`); } };
+  if(sel){ $("cj-s1").onclick = () => go(1); $("cj-s2").onclick = () => go(2); }
+}
+$("v-btn").onclick = () => buscarCodigo($("v-cod").value);
+$("v-cod").onkeydown = e => { if(e.key === "Enter") buscarCodigo($("v-cod").value); };
+let CAM = null, DET = null;
+async function cargarJsQR(){ if(window.jsQR) return; await new Promise((ok, mal) => { const sc = document.createElement("script"); sc.src = "https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js"; sc.onload = ok; sc.onerror = mal; document.head.appendChild(sc); }); }
+function pararCam(){ if(CAM){ CAM.getTracks().forEach(t => t.stop()); CAM = null; } $("cam").style.display = "none"; $("v-scan").textContent = "📷 Escanear con la cámara"; }
+$("v-scan").onclick = async () => {
+  if(CAM) return pararCam();
+  try{
+    CAM = await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}});
+  }catch(e){ return toast("No se pudo abrir la cámara. Revisá el permiso del navegador."); }
+  const v = $("cam"); v.srcObject = CAM; v.style.display = "block"; await v.play(); $("v-scan").textContent = "✖ Cerrar cámara";
+  if("BarcodeDetector" in window){ try{ DET = new BarcodeDetector({formats:["qr_code"]}); }catch(e){ DET = null; } }
+  if(!DET){ try{ await cargarJsQR(); }catch(e){ pararCam(); return toast("Tu navegador no puede leer QR. Escribí el código."); } }
+  const cv = document.createElement("canvas"), cx = cv.getContext("2d", {willReadFrequently:true});
+  const loop = async () => {
+    if(!CAM) return;
+    let txt = null;
+    try{
+      if(DET){ const r = await DET.detect(v); if(r.length) txt = r[0].rawValue; }
+      else if(v.videoWidth){ cv.width = v.videoWidth; cv.height = v.videoHeight; cx.drawImage(v, 0, 0); const r = jsQR(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height); if(r) txt = r.data; }
+    }catch(e){}
+    if(txt){ pararCam(); if(navigator.vibrate) navigator.vibrate(80); return buscarCodigo(txt); }
+    setTimeout(loop, 250);
+  };
+  loop();
 };
 $("p-buscar").onclick = async () => {
   const cel = $("p-cel").value.replace(/\D/g, ""); if(cel.length < 6) return toast("Escribí el celular");

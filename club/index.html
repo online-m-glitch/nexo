@@ -3,8 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Club de beneficios</title><!-- v1.2.0 -->
+<title>Club de beneficios</title><!-- v1.3.0 -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <style>
 :root{--c:#2563eb;--b:#2563eb;--bt:#fff;--ht:#fff;--bg:#fff;--tx:#0f172a;--mu:#64748b;--bd:#e2e8f0}
 *{box-sizing:border-box}
@@ -43,6 +44,12 @@ input:focus{outline:2px solid var(--c);border-color:transparent}
 .modal{position:fixed;inset:0;background:rgba(15,23,42,.6);display:none;align-items:center;justify-content:center;padding:18px}
 .modal.on{display:flex}
 .modal .box{background:#fff;border-radius:16px;padding:20px;max-width:420px;max-height:80vh;overflow:auto;font-size:13px;line-height:1.55}
+.sellos{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:14px 0}
+.sello{aspect-ratio:1;border-radius:50%;border:2px dashed var(--c);display:flex;align-items:center;justify-content:center;font-size:22px;color:var(--c)}
+.sello.on{background:var(--c);border-style:solid;color:var(--ht)}
+.tarjeta{border:1px solid var(--bd);border-radius:16px;padding:16px;margin:14px 0;text-align:center}
+.tarjeta img{width:150px;height:150px;margin:8px auto 0;display:block}
+select{padding:12px;border:1px solid var(--bd);border-radius:12px;font:16px Inter;background:#fff}
 .loading{padding:60px 20px;text-align:center;color:var(--mu)}
 </style>
 </head>
@@ -96,6 +103,7 @@ function mensaje(icono, titulo, texto){
 }
 function beneficioTexto(){
   if(INFO.modo === "puntos") return `Te regalamos <b>${INFO.puntos} puntos</b> para tu próxima compra.`;
+  if(INFO.modo === "sellos") return `Juntá <b>${INFO.sellos_meta} sellos</b> y llevate <b>${esc(INFO.sellos_premio)}</b>.` + (INFO.sellos_bienvenida > 0 ? ` ¡El primero${INFO.sellos_bienvenida > 1 ? "s " + INFO.sellos_bienvenida : ""} te lo regalamos!` : "");
   const p = [];
   if(INFO.usa_ahora) p.push(`<b>${INFO.desc_ahora}% OFF</b> en esta compra`);
   if(INFO.usa_proxima) p.push(`<b>${INFO.desc_proxima}% OFF</b> en tu próxima compra`);
@@ -108,10 +116,13 @@ function formulario(){
     <label>Nombre y apellido</label><input type="text" id="n" autocomplete="name" maxlength="80">
     <label>Celular</label><input type="tel" id="t" inputmode="tel" autocomplete="tel" placeholder="11 1234 5678">
     <label>Email</label><input type="email" id="e" autocomplete="email" maxlength="120">
+    ${INFO.cumple_on ? `<label>Tu cumpleaños (opcional) · te regalamos ${INFO.cumple_desc}% OFF ese día</label>
+    <div style="display:flex;gap:8px"><select id="cd" style="flex:1"><option value="">Día</option>${Array.from({length:31},(_,i)=>`<option>${i+1}</option>`).join("")}</select>
+    <select id="cm" style="flex:2"><option value="">Mes</option>${["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"].map((m,i)=>`<option value="${i+1}">${m}</option>`).join("")}</select></div>` : ""}
     <label class="check"><input type="checkbox" id="ok"> <span>Acepto que <b>${esc(INFO.nombre)}</b> guarde mis datos para el club. <a href="#" class="vp">Ver privacidad</a></span></label>
     <label class="check"><input type="checkbox" id="mk" checked> <span>Quiero recibir ofertas y novedades.</span></label>
     <div class="err" id="err"></div>
-    <button class="btn" id="b">${INFO.modo === "puntos" ? "Sumar mis puntos" : "Obtener mi beneficio"}</button>
+    <button class="btn" id="b">${INFO.modo === "puntos" ? "Sumar mis puntos" : INFO.modo === "sellos" ? "Obtener mi tarjeta" : "Obtener mi beneficio"}</button>
   </form>${redesHtml(INFO.redes)}`;
   document.querySelectorAll(".vp").forEach(a => a.onclick = ev => { ev.preventDefault(); $("modal").classList.add("on"); });
   $("f").onsubmit = enviar;
@@ -128,15 +139,22 @@ async function enviar(ev){
   if(!$("ok").checked) return $("err").textContent = ERRORES.consentimiento;
   EMAIL = e; $("b").disabled = true; $("b").textContent = "Enviando…"; $("err").textContent = "";
   try{
-    const r = await rpc("nexo_club_registrar", {p_slug:SLUG, p_codigo:COD || null, p_nombre:n, p_celular:t, p_email:e, p_consiente:true, p_promos:$("mk").checked});
+    const r = await rpc("nexo_club_registrar", {p_slug:SLUG, p_codigo:COD || null, p_nombre:n, p_celular:t, p_email:e, p_consiente:true, p_promos:$("mk").checked, p_cumple: ($("cd") && $("cd").value && $("cm").value) ? $("cd").value + "-" + $("cm").value : null});
     if(!r || !r.ok){ $("err").textContent = ERRORES[r && r.error] || "No pudimos registrarte. Probá de nuevo."; $("b").disabled = false; $("b").textContent = "Reintentar"; return; }
     exito(r);
   }catch(x){ $("err").textContent = "Sin conexión. Probá de nuevo."; $("b").disabled = false; $("b").textContent = "Reintentar"; }
 }
+function qrImg(t){ try{ const q = qrcode(0, "M"); q.addData(t); q.make(); return `<img alt="QR" src="${q.createDataURL(6, 2)}">`; }catch(e){ return ""; } }
 function exito(r){
   let h = `<div class="big">🎉</div><h2 class="center">¡Listo, ${esc(r.nombre)}!</h2>`;
   if(INFO.modo === "puntos"){
     h += `<p class="lead center">Sumaste</p><div class="pts">+${r.puntos_sumados}</div><p class="lead center">puntos para tu próxima compra en ${esc(INFO.nombre)}.<br>Tu saldo: <b>${r.puntos_total} puntos</b>.</p>`;
+  } else if(INFO.modo === "sellos"){
+    const meta = r.sellos_meta || INFO.sellos_meta;
+    h += `<p class="lead center">Esta es tu tarjeta de ${esc(INFO.nombre)}. Mostrá el código en caja en cada compra para sumar un sello.</p>
+    <div class="tarjeta"><b>${r.sellos} de ${meta} sellos</b><div class="sellos">${Array.from({length:meta},(_,i)=>`<div class="sello ${i < r.sellos ? "on" : ""}">${i < r.sellos ? "★" : i+1}</div>`).join("")}</div>
+    <div style="font-size:13px;color:var(--mu)">Premio: ${esc(r.sellos_premio)}</div>${qrImg(r.socio_codigo)}<div class="coupon" style="margin-bottom:0"><div class="k">${esc(r.socio_codigo)}</div></div></div>
+    <p class="lead center" style="font-size:13px">Sacale una captura${INFO.ofrece_cuenta ? " o creá tu cuenta abajo para tenerla siempre" : ""}.</p>`;
   } else if(r.cupones && r.cupones.length){
     h += `<p class="lead center">Mostrá estos códigos en caja:</p>` + r.cupones.map(k => `<div class="coupon"><div class="v">${k.porcentaje}% OFF</div><div class="w">${k.tipo === "ahora" ? "En esta compra (válido hoy)" : "En tu próxima compra · vence " + new Date(k.vence + "T12:00").toLocaleDateString("es-AR")}</div><div class="k">${esc(k.codigo)}</div></div>`).join("") + `<p class="lead center" style="font-size:13px">Sacale una captura a esta pantalla.</p>`;
   } else {

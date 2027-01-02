@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mi Club · Nexo</title><!-- v1.2 -->
+<title>Mi Club · Nexo</title><!-- v1.3 -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <style>
@@ -49,6 +49,10 @@ input{width:100%;padding:13px 14px;border:1px solid var(--bd);border-radius:12px
 .redes{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .red{background:#fff;border:1px solid var(--bd);border-radius:99px;padding:8px 14px;font-size:13px;font-weight:600;color:#0f172a;text-decoration:none}
 
+.tsel{margin-bottom:12px}.grid5{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-bottom:6px}
+.grid5 i{aspect-ratio:1;border-radius:50%;border:2px dashed var(--cc);display:flex;align-items:center;justify-content:center;font-style:normal;font-weight:700;color:var(--cc);font-size:14px}
+.grid5 i.on{background:var(--cc);color:#fff;border-style:solid}
+.tsel .w{font-size:13px;color:var(--mu)}
 </style>
 </head>
 <body>
@@ -139,9 +143,9 @@ function pantallaCodigo(){
 const fecha = d => new Date(d.length <= 10 ? d + "T12:00" : d).toLocaleDateString("es-AR");
 function cuponHtml(k, color){
   const hoy = new Date().toISOString().slice(0,10), venc = k.vence && k.vence < hoy, act = !k.usado_at && !venc;
-  const det = k.usado_at ? "Usado el " + fecha(k.usado_at) : venc ? "Venció el " + fecha(k.vence) : (k.tipo === "ahora" ? "Válido hoy, en esta compra" : "Próxima compra · vence " + fecha(k.vence));
+  const det = k.usado_at ? "Usado el " + fecha(k.usado_at) : venc ? "Venció el " + fecha(k.vence) : (k.tipo === "ahora" ? "Válido hoy, en esta compra" : (k.tipo === "premio" ? "Premio" : k.tipo === "cumple" ? "🎂 Cumpleaños" : "Próxima compra") + " · vence " + fecha(k.vence));
   const q = act ? (() => { const x = qrcode(0, "M"); x.addData(k.codigo); x.make(); return x.createDataURL(3, 1); })() : "";
-  return `<div class="cup ${act ? "on" : "off"}" style="--cc:${esc(color)}"><div class="v">${k.porcentaje}%</div><div><div class="k">${esc(k.codigo)}</div><div class="w">${det}</div></div>
+  return `<div class="cup ${act ? "on" : "off"}" style="--cc:${esc(color)}"><div class="v">${k.tipo === "premio" ? "🎁" : k.porcentaje + "%"}</div><div><div class="k">${esc(k.codigo)}</div>${k.detalle && k.tipo === "premio" ? `<div class="w"><b>${esc(k.detalle)}</b></div>` : ""}<div class="w">${det}</div></div>
     ${act ? `<img src="${q}" width="48" height="48" alt="QR" data-cod="${esc(k.codigo)}" data-det="${esc(det)}">` : ""}</div>`;
 }
 function pintarMis(){
@@ -152,8 +156,10 @@ function pintarMis(){
   $("body").innerHTML = DATA.clubes.map(c => {
     const act = c.cupones.filter(k => !k.usado_at && !(k.vence && k.vence < new Date().toISOString().slice(0,10))).length;
     return `<div class="card"><div class="hd" style="background:${esc(c.color)};color:${txtSobre(c.color)}">${c.logo ? `<img class="clogo" src="${esc(c.logo)}" alt="">` : ""}<div style="flex:1"><b>${esc(c.nombre)}</b><small>${esc([c.rubro, c.localidad].filter(Boolean).join(" · ") || "Socio desde " + fecha(c.socio_desde))}</small></div>
-      ${c.modo === "puntos" ? `<div style="text-align:right"><div class="pts">${c.puntos}</div><small>puntos</small></div>` : `<div style="text-align:right"><div class="pts">${act}</div><small>cupones activos</small></div>`}</div>
-      <div class="bd">${c.cupones.length ? c.cupones.map(k => cuponHtml(k, c.color)).join("") : `<div style="color:var(--mu);font-size:14px">${c.modo === "puntos" ? "Usá tus puntos en tu próxima compra." : "Sin cupones por ahora."}</div>`}
+      ${c.modo === "puntos" ? `<div style="text-align:right"><div class="pts">${c.puntos}</div><small>puntos</small></div>` : c.modo === "sellos" ? `<div style="text-align:right"><div class="pts">${c.sellos}/${c.sellos_meta}</div><small>sellos</small></div>` : `<div style="text-align:right"><div class="pts">${act}</div><small>cupones activos</small></div>`}</div>
+      <div class="bd">${c.modo === "sellos" ? `<div class="tsel"><div class="grid5">${Array.from({length:c.sellos_meta}, (_,i) => `<i style="--cc:${esc(c.color)}" class="${i < c.sellos ? "on" : ""}">${i < c.sellos ? "★" : i+1}</i>`).join("")}</div><div class="w">Te faltan <b>${c.sellos_meta - c.sellos}</b> para: <b>${esc(c.sellos_premio)}</b></div></div>` : ""}
+      ${c.socio_codigo ? `<div class="cup on socio" style="--cc:${esc(c.color)}"><div class="v">🪪</div><div><div class="k">${esc(c.socio_codigo)}</div><div class="w">Tu tarjeta de socio · mostrala en caja</div></div><img src="${(() => { const x = qrcode(0, "M"); x.addData(c.socio_codigo); x.make(); return x.createDataURL(3, 1); })()}" width="48" height="48" alt="QR" data-cod="${esc(c.socio_codigo)}" data-det="Tarjeta de socio de ${esc(c.nombre)}"></div>` : ""}
+      ${c.cupones.length ? c.cupones.map(k => cuponHtml(k, c.color)).join("") : `<div style="color:var(--mu);font-size:14px">${c.modo === "puntos" ? "Usá tus puntos en tu próxima compra." : "Sin cupones por ahora."}</div>`}
       <div class="acts">${c.tienda_url ? `<a class="btn" style="background:${esc(c.color)}" href="${esc(c.tienda_url)}" target="_blank" rel="noopener">🛒 Hacer un pedido</a>` : ""}
       ${c.whatsapp ? `<a class="btn wa" href="${esc(c.whatsapp)}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ""}</div>${redesHtml(c.redes)}</div></div>`;
   }).join("");
@@ -170,11 +176,11 @@ async function pintarDir(){
     const q = $("q").value.toLowerCase();
     const l = DIR.filter(c => [c.nombre, c.rubro, c.localidad, c.descripcion].join(" ").toLowerCase().includes(q));
     $("lista").innerHTML = l.length ? l.map(c => {
-      const ben = c.modo === "puntos" ? `${c.puntos} puntos de regalo` : [c.usa_ahora ? c.desc_ahora + "% OFF al sumarte" : "", c.usa_proxima ? c.desc_proxima + "% en tu próxima compra" : ""].filter(Boolean).join(" + ");
+      const ben = c.modo === "puntos" ? `${c.puntos} puntos de regalo` : c.modo === "sellos" ? `Juntá ${c.sellos_meta || 5} sellos y llevate ${c.sellos_premio || "un premio"}` : [c.usa_ahora ? c.desc_ahora + "% OFF al sumarte" : "", c.usa_proxima ? c.desc_proxima + "% en tu próxima compra" : ""].filter(Boolean).join(" + ");
       return `<div class="card dir"><div class="hd" style="background:${esc(c.color)};color:${txtSobre(c.color)}">${c.logo ? `<img class="clogo" src="${esc(c.logo)}" alt="">` : ""}<div style="flex:1"><b>${esc(c.nombre)}</b><small>${esc(c.rubro || "")}</small></div>${mios.has(c.slug) ? '<span class="chip">Ya sos socio</span>' : ""}</div>
         <div class="bd">${c.descripcion ? `<div style="font-size:14px">${esc(c.descripcion)}</div>` : ""}
         <div class="meta">${esc([c.direccion, c.localidad].filter(Boolean).join(", "))}</div><div style="margin-top:8px"><span class="chip">🎁 ${esc(ben)}</span></div>
-        <div class="acts">${!mios.has(c.slug) && c.modo === "club" ? `<a class="btn" style="background:${esc(c.color)}" href="${BASE}?s=${encodeURIComponent(c.slug)}">Sumarme</a>` : ""}
+        <div class="acts">${!mios.has(c.slug) && c.modo !== "puntos" ? `<a class="btn" style="background:${esc(c.color)}" href="${BASE}?s=${encodeURIComponent(c.slug)}">Sumarme</a>` : ""}
         ${c.tienda_url ? `<a class="btn sec" href="${esc(c.tienda_url)}" target="_blank" rel="noopener">🛒 Ver tienda</a>` : ""}
         ${c.modo === "puntos" && !mios.has(c.slug) ? `<div class="w" style="font-size:12px;color:var(--mu);width:100%">Sumás puntos con el folleto que viene en tu compra.</div>` : ""}</div>${redesHtml(c.redes)}</div></div>`;
     }).join("") : `<div class="empty">No encontramos comercios.</div>`;
