@@ -1023,6 +1023,10 @@ html[data-theme="dark"] .login-logo .brand{color:var(--text);}
               <select id="stockUbicFiltro" onchange="renderStock()" title="Dónde está el stock" style="padding:7px 10px;border:1.5px solid var(--border);border-radius:7px;font-size:12px;">
                 <option value="">Todas las ubicaciones</option>
               </select>
+              <div style="position:relative;">
+                <button class="btn btn-ghost" onclick="stkColMenu()" id="btnStkCols" title="Elegir qué columnas mostrar">⚙️ Columnas</button>
+                <div id="menuColumnasStock" style="display:none;position:absolute;left:0;top:calc(100% + 4px);background:var(--surface);border:1.5px solid var(--border);border-radius:8px;box-shadow:var(--shadow-lg);padding:10px 14px;z-index:50;min-width:230px;"></div>
+              </div>
               <button class="btn btn-ghost" onclick="exportarStockCSV()">⬇️ Exportar stock CSV</button>
               <label class="btn btn-ghost admin-only" style="cursor:pointer;" title="Importar stock desde CSV">
                 ⬆️ Importar stock CSV / ML
@@ -12877,6 +12881,50 @@ function toggleMenuColumnas(){
 }
 aplicarColumnasCatalogo();
 
+// ── Columnas opcionales de Stock Actual. Se guardan por navegador (por nombre de columna). ──
+// SKU y Producto siempre se muestran. Se aplica por posición después de cada renderStock.
+const STK_COL_FIJAS = ["SKU","Producto"];
+function _stkColNombre(th){ return String(th.textContent||"").replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/gu,"").trim(); }
+function _stkColsOcultas(){ try{ return JSON.parse(localStorage.getItem("nexo_cols_stock_ocultas")||"[]"); }catch(e){ return []; } }
+function aplicarColumnasStock(){
+  const tb = document.getElementById("stockBody"); if(!tb) return;
+  const tabla = tb.closest("table"); if(!tabla) return;
+  tabla.id = tabla.id || "stockTabla";
+  const ths = [...tabla.querySelectorAll("thead th")], ocultas = _stkColsOcultas();
+  let css = "";
+  ths.forEach((th,i)=>{ if(ocultas.includes(_stkColNombre(th))) css += `#${tabla.id} tr > :nth-child(${i+1}){display:none;}\n`; });
+  let st = document.getElementById("estiloColumnasStock");
+  if(!st){ st = document.createElement("style"); st.id = "estiloColumnasStock"; document.head.appendChild(st); }
+  st.textContent = css;
+}
+function toggleColumnaStock(nombre, visible){
+  let o = _stkColsOcultas();
+  if(visible) o = o.filter(c=>c!==nombre); else if(!o.includes(nombre)) o.push(nombre);
+  try{ localStorage.setItem("nexo_cols_stock_ocultas", JSON.stringify(o)); }catch(e){}
+  aplicarColumnasStock();
+}
+function stkColMenu(){
+  const menu = document.getElementById("menuColumnasStock"); if(!menu) return;
+  const abrir = menu.style.display==="none";
+  if(abrir){
+    const tb = document.getElementById("stockBody"), ths = tb ? [...tb.closest("table").querySelectorAll("thead th")] : [];
+    const o = _stkColsOcultas();
+    const noms = ths.map(_stkColNombre).filter(n=>n && !STK_COL_FIJAS.includes(n));
+    menu.innerHTML = `<div style="font-size:11px;font-weight:700;color:var(--text-soft);margin-bottom:6px;">Columnas a mostrar</div>`
+      + noms.map(n=>`<label style="display:block;font-size:13px;padding:3px 0;cursor:pointer;white-space:nowrap;"><input type="checkbox" ${o.includes(n)?"":"checked"} data-stkcol="${esc(n)}" onchange="toggleColumnaStock(this.dataset.stkcol,this.checked)"> ${esc(n)}</label>`).join("")
+      + `<div style="font-size:10px;color:var(--text-soft);margin-top:6px;border-top:1px solid var(--border);padding-top:6px;">SKU y Producto siempre se muestran.</div>`;
+    setTimeout(()=>{
+      document.addEventListener("click", function cerrar(e){
+        if(!menu.contains(e.target) && e.target.id!=="btnStkCols"){ menu.style.display="none"; document.removeEventListener("click", cerrar); }
+      });
+    },10);
+  }
+  menu.style.display = abrir ? "block" : "none";
+}
+if(typeof renderStock === "function"){
+  const _renderStockCols = renderStock;
+  renderStock = function(){ const r = _renderStockCols.apply(this, arguments); try{ aplicarColumnasStock(); }catch(e){} return r; };
+}
 // ── Columnas opcionales de Análisis ML (vista por producto). Se guardan por navegador. ──
 const ANA_COLS_POS = {"stockfull": 3, "costo": 4, "competencia": 6, "comision": 7, "envio": 8, "impuesto": 9, "percepcion": 10, "recibis": 11, "margen": 12, "margenpct": 13, "rec": 14};
 function _colsAnalisisOcultas(){ try{ return JSON.parse(localStorage.getItem("nexo_cols_analisis_ocultas")||"[]")||[]; }catch(e){ return []; } }
@@ -20306,7 +20354,7 @@ async function compatImportar(input){
   }catch(e){ toast("No se pudo leer el Excel: "+(e.message||e),"err",6000); }
 }
 
-const NEXO_VERSION = "v115";
+const NEXO_VERSION = "v116";
 const NEXO_SOPORTE_WA = "5491160123520";
 const NEXO_SOPORTE_MAIL = "gestion.nexo.soft@gmail.com"; // Número de WhatsApp de soporte, solo dígitos con código de país (ej. 5491112345678). Vacío = no se muestra.
 const AYUDA_MANUAL = [
